@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>算法 5.4 感知器学习</title>
+  <style>
+    :root {
+      --ink: #1e293b;
+      --muted: #475569;
+      --line: #315c94;
+      --decision-fill: #e7effb;
+      --decision-stroke: #7798c3;
+      --decision-text: #254c7e;
+      --leaf-fill: #e9f5f1;
+      --leaf-stroke: #84afa3;
+      --leaf-text: #1b5b4f;
+      --card: #fff;
+      --bg: #f3f6fb;
+      --stroke: #d6e2f1;
+      --picked: #1e4f86;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 40px; }
+    .wrap [hidden] { display: none !important; }
+    .kicker {
+      margin: 0 0 6px;
+      color: var(--line);
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    h1 { margin: 0; font-size: 26px; line-height: 1.35; font-weight: 700; }
+    .blurb { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.15fr);
+      gap: 16px;
+      margin-top: 22px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 16px 16px 18px;
+    }
+    .panel h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    .call {
+      margin: 6px 0 0;
+      color: var(--decision-text);
+      font-family: Consolas, "Sarasa Mono SC", "Microsoft YaHei", monospace;
+      font-size: 14px;
+    }
+    .recs {
+      list-style: none;
+      margin: 12px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+    }
+    .rec {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-areas: "name tag" "attr route";
+      gap: 2px 8px;
+      align-items: center;
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--stroke);
+      background: #f8fafc;
+    }
+    .rec.pos { background: var(--decision-fill); border-color: #c5d7ee; }
+    .rec.neg { background: var(--leaf-fill); border-color: #c9e4da; }
+    .rec.is-current { border-color: var(--picked); }
+    .rec .nm { grid-area: name; font-weight: 700; }
+    .rec .tag { grid-area: tag; justify-self: end; font-size: 13px; font-weight: 700; }
+    .rec.pos .tag { color: var(--decision-text); }
+    .rec.neg .tag { color: var(--leaf-text); }
+    .rec .at, .rec .go { font-size: 13px; color: var(--muted); }
+    .rec .at { grid-area: attr; }
+    .rec .go { grid-area: route; justify-self: end; font-weight: 650; }
+    .rec .go.ok { color: var(--leaf-text); }
+    .rec .go.bad { color: var(--picked); }
+    .formula {
+      margin-top: 12px;
+      border: 1px solid var(--picked);
+      border-radius: 10px;
+      background: var(--decision-fill);
+      padding: 10px 12px;
+    }
+    .formula p { margin: 0; color: var(--decision-text); font-family: Consolas, "Sarasa Mono SC", "Microsoft YaHei", monospace; font-size: 14px; }
+    .data-note, .legend, .aside { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+    svg { width: 100%; height: auto; display: block; }
+    svg text { font-family: inherit; fill: var(--ink); }
+    #plane .is-off { display: none; }
+    #plane .frame { fill: none; stroke: var(--ink); stroke-width: 1; }
+    #plane .grid { fill: none; stroke: var(--stroke); stroke-width: 1; }
+    #plane .side { fill: #254c7e; fill-opacity: 0.12; stroke: none; }
+    #plane .bound { fill: none; stroke: var(--line); stroke-width: 2; }
+    #plane .mark { stroke-width: 1.5; }
+    #plane .pos .mark { fill: var(--decision-text); stroke: var(--decision-text); }
+    #plane .neg .mark { fill: var(--leaf-text); stroke: var(--leaf-text); }
+    #plane .ring { fill: none; stroke: var(--picked); stroke-width: 1.5; }
+    #plane .tick { font-size: 13px; fill: var(--muted); }
+    #plane .axis-name, #plane .side-label { font-size: 14px; font-weight: 650; }
+    #plane .side-label { fill: var(--decision-text); }
+    .controls {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+      gap: 12px;
+      align-items: center;
+      margin-top: 16px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--stroke);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover:enabled { border-color: var(--decision-stroke); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
+    .slider { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+    .slider input { width: 100%; accent-color: var(--line); }
+    output { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3.2em; text-align: right; }
+    .aside { max-width: 78ch; }
+    @media (max-width: 860px) {
+      .layout, .controls { grid-template-columns: 1fr; }
+      h1 { font-size: 22px; }
+      output { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="kicker">算法 5.4 · 感知器学习</p>
+    <h1 id="title" aria-live="polite">第 2 行 · 初始化权值</h1>
+    <p class="blurb" id="blurb">示意里把随机初值固定为 w = (0, 1, 1)，学习率 λ = 0.5。</p>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="rec-heading">
+        <h2 id="rec-heading">训练样本</h2>
+        <p class="call" id="weights">w = (0, 1, 1)</p>
+        <p class="call" id="z-eq">z = x1 + x2</p>
+        <ul class="recs" id="recs"></ul>
+        <div class="formula" id="formula" hidden>
+          <p>w ← (0, 1, 1) + 0.5 × (−1 − 1) × (1, 1, 0)</p>
+          <p>= (−1, 0, 1)</p>
+        </div>
+        <p class="data-note">偏置是 w0，对应输入 x0 = 1，所以 w0 和 w1、w2 用同一条更新式。ŷ = sign(z)，z &gt; 0 为 +1，否则为 −1。</p>
+      </section>
+
+      <section class="panel" aria-labelledby="plane-heading">
+        <h2 id="plane-heading">决策边界</h2>
+        <svg id="plane" viewBox="0 0 520 500" role="img" aria-labelledby="plane-desc">
+          <title>感知器的决策直线</title>
+          <desc id="plane-desc"></desc>
+          <g id="grids"></g>
+          <polygon id="side-init" class="side"></polygon>
+          <polygon id="side-new" class="side is-off"></polygon>
+          <line id="line-init" class="bound"></line>
+          <line id="line-new" class="bound is-off"></line>
+          <rect id="frame" class="frame"></rect>
+          <g id="points"></g>
+          <text id="side-label" class="side-label" text-anchor="middle">+1 侧</text>
+          <g id="ann"></g>
+        </svg>
+        <p class="legend">圆是 y = +1，方是 y = −1。浅色区域是当前直线的正侧。</p>
+      </section>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="prev">上一步</button>
+      <label class="slider">
+        <span>算法步骤</span>
+        <input id="step" type="range" min="1" max="6" value="1" step="1">
+      </label>
+      <output id="step-out" for="step">1 / 6</output>
+      <button type="button" id="next">下一步</button>
+    </div>
+    <p class="aside">初值在示意里是固定的。线性可分时这种纠错会停；异或这类线性不可分问题，单层感知器表达不了。</p>
+  </div>
+  <script>
+    var samples = [
+      { id: "甲", x1: 2, x2: 2, y: 1, cls: "pos" },
+      { id: "乙", x1: 1, x2: 0, y: -1, cls: "neg" },
+      { id: "丙", x1: 2, x2: 3, y: 1, cls: "pos" }
+    ];
+
+    var steps = [
+      {
+        title: "第 2 行 · 初始化权值",
+        blurb: "示意里把随机初值固定为 w = (0, 1, 1)，学习率 λ = 0.5。",
+        w: "w = (0, 1, 1) · λ = 0.5",
+        zText: "z = x1 + x2",
+        boundary: "init",
+        focus: "",
+        preds: {},
+        formula: false,
+        plane: "初始边界是 x2 = −x1。正侧在右上方，三个点目前都落在正侧。"
+      },
+      {
+        title: "第 5 行 · 甲预测正确",
+        blurb: "甲的 z = 4，ŷ = +1，和真实类相同，权值不动。",
+        w: "w = (0, 1, 1) · λ = 0.5",
+        zText: "z = x1 + x2",
+        boundary: "init",
+        focus: "甲",
+        preds: { "甲": { yhat: "+1", ok: true } },
+        formula: false,
+        plane: "正在看甲。它在正侧，预测正确。"
+      },
+      {
+        title: "第 7 行 · 乙预测错误，更新权值",
+        blurb: "乙的 z = 1，ŷ = +1，真实类是 −1。权值改成 (−1, 0, 1)，边界移到 x2 = 1。",
+        w: "w = (−1, 0, 1) · λ = 0.5",
+        zText: "z = −1 + x2",
+        boundary: "new",
+        focus: "乙",
+        preds: { "乙": { yhat: "+1", ok: false, before: true } },
+        formula: true,
+        plane: "更新后的正侧在 x2 = 1 上方。乙落到负侧。"
+      },
+      {
+        title: "第 5 行 · 丙预测正确",
+        blurb: "丙的 z = 2，ŷ = +1，和真实类相同，权值保持 (−1, 0, 1)。",
+        w: "w = (−1, 0, 1) · λ = 0.5",
+        zText: "z = −1 + x2",
+        boundary: "new",
+        focus: "丙",
+        preds: { "丙": { yhat: "+1", ok: true } },
+        formula: false,
+        plane: "正在看丙。它在新边界的正侧，预测正确。"
+      },
+      {
+        title: "第 4 行 · 新的一轮，三次都正确",
+        blurb: "甲 z = 1，乙 z = −1，丙 z = 2。本轮没有错误。",
+        w: "w = (−1, 0, 1) · λ = 0.5",
+        zText: "z = −1 + x2",
+        boundary: "new",
+        focus: "",
+        preds: {
+          "甲": { yhat: "+1", ok: true },
+          "乙": { yhat: "−1", ok: true },
+          "丙": { yhat: "+1", ok: true }
+        },
+        formula: false,
+        plane: "三个点都在各自该在的一侧。"
+      },
+      {
+        title: "第 10 行 · 本轮没有更新，停止",
+        blurb: "一整轮里 y − ŷ 都是 0，终止条件满足。",
+        w: "w = (−1, 0, 1) · 已停止",
+        zText: "z = −1 + x2",
+        boundary: "new",
+        focus: "",
+        preds: {
+          "甲": { yhat: "+1", ok: true },
+          "乙": { yhat: "−1", ok: true },
+          "丙": { yhat: "+1", ok: true }
+        },
+        formula: false,
+        plane: "决策边界停在 x2 = 1。"
+      }
+    ];
+
+    var padL = 48;
+    var padT = 18;
+    var size = 440;
+    var lo = -1;
+    var hi = 4;
+    var span = hi - lo;
+
+    function X(v) { return padL + ((v - lo) / span) * size; }
+    function Y(v) { return padT + ((hi - v) / span) * size; }
+
+    function svgEl(name) {
+      return document.createElementNS("http://www.w3.org/2000/svg", name);
+    }
+
+    function buildPlane() {
+      var grids = document.getElementById("grids");
+      var t;
+      for (t = -1; t <= 4; t += 1) {
+        var v = svgEl("line");
+        v.setAttribute("class", "grid");
+        v.setAttribute("x1", X(t));
+        v.setAttribute("x2", X(t));
+        v.setAttribute("y1", padT);
+        v.setAttribute("y2", padT + size);
+        grids.appendChild(v);
+        var h = svgEl("line");
+        h.setAttribute("class", "grid");
+        h.setAttribute("y1", Y(t));
+        h.setAttribute("y2", Y(t));
+        h.setAttribute("x1", padL);
+        h.setAttribute("x2", padL + size);
+        grids.appendChild(h);
+      }
+      var frame = document.getElementById("frame");
+      frame.setAttribute("x", padL);
+      frame.setAttribute("y", padT);
+      frame.setAttribute("width", size);
+      frame.setAttribute("height", size);
+
+      var ann = document.getElementById("ann");
+      for (t = -1; t <= 4; t += 1) {
+        var xt = svgEl("text");
+        xt.setAttribute("class", "tick");
+        xt.setAttribute("x", X(t));
+        xt.setAttribute("y", padT + size + 18);
+        xt.setAttribute("text-anchor", "middle");
+        xt.textContent = String(t);
+        ann.appendChild(xt);
+        var yt = svgEl("text");
+        yt.setAttribute("class", "tick");
+        yt.setAttribute("x", padL - 8);
+        yt.setAttribute("y", Y(t));
+        yt.setAttribute("text-anchor", "end");
+        yt.setAttribute("dominant-baseline", "middle");
+        yt.textContent = String(t);
+        ann.appendChild(yt);
+      }
+      var xlab = svgEl("text");
+      xlab.setAttribute("class", "axis-name");
+      xlab.setAttribute("text-anchor", "middle");
+      xlab.setAttribute("x", padL + size / 2);
+      xlab.setAttribute("y", padT + size + 38);
+      xlab.textContent = "x1";
+      ann.appendChild(xlab);
+      var ylab = svgEl("text");
+      ylab.setAttribute("class", "axis-name");
+      ylab.setAttribute("text-anchor", "middle");
+      ylab.setAttribute("dominant-baseline", "middle");
+      var mid = padT + size / 2;
+      ylab.setAttribute("x", 16);
+      ylab.setAttribute("y", mid);
+      ylab.setAttribute("transform", "rotate(-90 16 " + mid + ")");
+      ylab.textContent = "x2";
+      ann.appendChild(ylab);
+
+      document.getElementById("side-init").setAttribute("points", [
+        X(-1) + "," + Y(1),
+        X(-1) + "," + Y(4),
+        X(4) + "," + Y(4),
+        X(4) + "," + Y(-1),
+        X(1) + "," + Y(-1)
+      ].join(" "));
+      document.getElementById("line-init").setAttribute("x1", X(-1));
+      document.getElementById("line-init").setAttribute("y1", Y(1));
+      document.getElementById("line-init").setAttribute("x2", X(1));
+      document.getElementById("line-init").setAttribute("y2", Y(-1));
+
+      document.getElementById("side-new").setAttribute("points", [
+        X(-1) + "," + Y(1),
+        X(4) + "," + Y(1),
+        X(4) + "," + Y(4),
+        X(-1) + "," + Y(4)
+      ].join(" "));
+      document.getElementById("line-new").setAttribute("x1", X(-1));
+      document.getElementById("line-new").setAttribute("y1", Y(1));
+      document.getElementById("line-new").setAttribute("x2", X(4));
+      document.getElementById("line-new").setAttribute("y2", Y(1));
+
+      var label = document.getElementById("side-label");
+      label.setAttribute("x", X(3.2));
+      label.setAttribute("y", Y(3.4));
+
+      var layer = document.getElementById("points");
+      var i;
+      for (i = 0; i < samples.length; i++) {
+        var p = samples[i];
+        var node = svgEl("g");
+        node.setAttribute("id", "pt-" + p.id);
+        node.setAttribute("class", "pt " + p.cls);
+        var cx = X(p.x1);
+        var cy = Y(p.x2);
+        var ring = svgEl("circle");
+        ring.setAttribute("class", "ring is-off");
+        ring.setAttribute("cx", cx);
+        ring.setAttribute("cy", cy);
+        ring.setAttribute("r", 12);
+        node.appendChild(ring);
+        if (p.cls === "pos") {
+          var c = svgEl("circle");
+          c.setAttribute("class", "mark");
+          c.setAttribute("cx", cx);
+          c.setAttribute("cy", cy);
+          c.setAttribute("r", 6);
+          node.appendChild(c);
+        } else {
+          var s = svgEl("rect");
+          s.setAttribute("class", "mark");
+          s.setAttribute("x", cx - 5);
+          s.setAttribute("y", cy - 5);
+          s.setAttribute("width", 10);
+          s.setAttribute("height", 10);
+          node.appendChild(s);
+        }
+        var name = svgEl("text");
+        name.setAttribute("class", "tick");
+        name.setAttribute("x", cx + 12);
+        name.setAttribute("y", cy - 10);
+        name.textContent = p.id;
+        node.appendChild(name);
+        layer.appendChild(node);
+      }
+    }
+
+    var title = document.getElementById("title");
+    var blurb = document.getElementById("blurb");
+    var weights = document.getElementById("weights");
+    var zEq = document.getElementById("z-eq");
+    var recs = document.getElementById("recs");
+    var formula = document.getElementById("formula");
+    var planeDesc = document.getElementById("plane-desc");
+    var range = document.getElementById("step");
+    var out = document.getElementById("step-out");
+    var prev = document.getElementById("prev");
+    var next = document.getElementById("next");
+
+    function yText(v) { return v > 0 ? "+1" : "−1"; }
+
+    function render(n) {
+      var step = steps[n - 1];
+      title.textContent = step.title;
+      blurb.textContent = step.blurb;
+      weights.textContent = step.w;
+      zEq.textContent = step.zText;
+      planeDesc.textContent = step.plane;
+      formula.hidden = !step.formula;
+      out.textContent = n + " / " + steps.length;
+      range.value = String(n);
+      range.setAttribute("aria-valuetext", step.title);
+      prev.disabled = n === 1;
+      next.disabled = n === steps.length;
+
+      var useNew = step.boundary === "new";
+      document.getElementById("side-init").classList.toggle("is-off", useNew);
+      document.getElementById("line-init").classList.toggle("is-off", useNew);
+      document.getElementById("side-new").classList.toggle("is-off", !useNew);
+      document.getElementById("line-new").classList.toggle("is-off", !useNew);
+
+      recs.textContent = "";
+      var i;
+      for (i = 0; i < samples.length; i++) {
+        var p = samples[i];
+        var pred = step.preds[p.id];
+        var li = document.createElement("li");
+        li.className = "rec " + p.cls + (step.focus === p.id ? " is-current" : "");
+        var nm = document.createElement("span");
+        nm.className = "nm";
+        nm.textContent = p.id;
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "y = " + yText(p.y);
+        var at = document.createElement("span");
+        at.className = "at";
+        at.textContent = "(" + p.x1 + ", " + p.x2 + ")";
+        li.appendChild(nm);
+        li.appendChild(tag);
+        li.appendChild(at);
+        if (pred) {
+          var go = document.createElement("span");
+          go.className = "go " + (pred.ok ? "ok" : "bad");
+          go.textContent = (pred.before ? "更新前 " : "") + "ŷ = " + pred.yhat + (pred.ok ? " 正确" : " 错误");
+          li.appendChild(go);
+        }
+        recs.appendChild(li);
+        document.getElementById("pt-" + p.id).querySelector(".ring").classList.toggle("is-off", step.focus !== p.id);
+      }
+    }
+
+    function go(n) {
+      if (n < 1 || n > steps.length) return;
+      render(n);
+    }
+
+    buildPlane();
+    range.addEventListener("input", function () { go(Number(range.value)); });
+    prev.addEventListener("click", function () { go(Number(range.value) - 1); });
+    next.addEventListener("click", function () { go(Number(range.value) + 1); });
+    render(1);
+  </script>
+</body>
+</html>

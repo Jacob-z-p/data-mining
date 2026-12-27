@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="452" viewBox="0 0 800 452"
+     role="img" aria-labelledby="title description" xml:lang="zh-CN">
+  <title id="title">图 4-4 哺乳动物分类问题的决策树</title>
+  <desc id="description">教材中的简化决策树。根节点判断体温：冷血直接归为非哺乳动物，恒温进入内部节点判断是否胎生。胎生归为哺乳动物，不胎生归为非哺乳动物。椭圆表示判定属性，矩形表示输出类别的叶节点。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10.5" refY="6"
+            orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1L11 6 1 11Z" fill="#315c94"/>
+    </marker>
+    <style>
+      text {
+        font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+        text-anchor: middle;
+        fill: #1e293b;
+      }
+      .caption { font-size: 25px; font-weight: 700; }
+      .decision { fill: #e7effb; stroke: #7798c3; }
+      .leaf { fill: #e9f5f1; stroke: #84afa3; }
+      .decision, .leaf { stroke-width: 1.5; }
+      .kind { font-size: 15px; fill: #475569; }
+      .value { font-size: 22px; font-weight: 700; }
+      .decision-label { fill: #254c7e; }
+      .leaf-label { fill: #1b5b4f; }
+      .edge { fill: none; stroke: #315c94; stroke-width: 2; marker-end: url(#arrow); }
+      .edge-tag { fill: #fff; stroke: #d6e2f1; }
+      .edge-label { font-size: 17px; font-weight: 600; fill: #254c7e; }
+    </style>
+  </defs>
+
+  <rect width="800" height="452" fill="#fff"/>
+  <text class="caption" x="400" y="46">图 4-4　哺乳动物分类问题的决策树</text>
+  <rect x="24" y="72" width="752" height="356" rx="14" fill="#f7f9fd" stroke="#dce6f3"/>
+
+  <!-- 实线箭头从判定节点指向下一节点，分支标签对应属性值。 -->
+  <g id="branches">
+    <g id="warm-blooded">
+      <path class="edge" d="M400 158L240 220"/>
+      <rect class="edge-tag" x="289" y="176" width="62" height="26" rx="13"/>
+      <text class="edge-label" x="320" y="195">恒温</text>
+    </g>
+    <g id="cold-blooded">
+      <path class="edge" d="M400 158L650 220"/>
+      <rect class="edge-tag" x="494" y="176" width="62" height="26" rx="13"/>
+      <text class="edge-label" x="525" y="195">冷血</text>
+    </g>
+    <g id="live-birth">
+      <path class="edge" d="M240 290L144 350"/>
+      <rect class="edge-tag" x="172" y="307" width="40" height="26" rx="13"/>
+      <text class="edge-label" x="192" y="326">是</text>
+    </g>
+    <g id="no-live-birth">
+      <path class="edge" d="M240 290L350 350"/>
+      <rect class="edge-tag" x="275" y="307" width="40" height="26" rx="13"/>
+      <text class="edge-label" x="295" y="326">否</text>
+    </g>
+  </g>
+
+  <g id="temperature">
+    <ellipse class="decision" cx="400" cy="124" rx="83" ry="34"/>
+    <text class="kind" x="400" y="120">根节点</text>
+    <text class="value decision-label" x="400" y="145">体温</text>
+  </g>
+  <g id="viviparity">
+    <ellipse class="decision" cx="240" cy="255" rx="83" ry="35"/>
+    <text class="kind" x="240" y="251">内部节点</text>
+    <text class="value decision-label" x="240" y="276">胎生</text>
+  </g>
+  <g id="cold-blooded-result">
+    <rect class="leaf" x="554" y="220" width="192" height="65" rx="8"/>
+    <text class="kind" x="650" y="245">叶节点</text>
+    <text class="value leaf-label" x="650" y="271">非哺乳动物</text>
+  </g>
+  <g id="live-birth-result">
+    <rect class="leaf" x="54" y="350" width="180" height="65" rx="8"/>
+    <text class="kind" x="144" y="375">叶节点</text>
+    <text class="value leaf-label" x="144" y="401">哺乳动物</text>
+  </g>
+  <g id="no-live-birth-result">
+    <rect class="leaf" x="254" y="350" width="192" height="65" rx="8"/>
+    <text class="kind" x="350" y="375">叶节点</text>
+    <text class="value leaf-label" x="350" y="401">非哺乳动物</text>
+  </g>
+</svg>

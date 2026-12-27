@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="586" viewBox="0 0 920 586"
+     role="img" aria-labelledby="title description" xml:lang="zh-CN">
+  <title id="title">图 4-5 对一种未标记的脊椎动物分类</title>
+  <desc id="description">一条火烈鸟记录的类标号未知。先判断体温，沿恒温分支到达胎生节点；再沿否分支到达非哺乳动物叶节点。最后将非哺乳动物作为预测类标号返回给该记录。虚线表示本次分类的实际路径。</desc>
+  <defs>
+    <marker id="branch-arrow" markerWidth="12" markerHeight="12" refX="10.5" refY="6"
+            orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1L11 6 1 11Z" fill="#8496ac"/>
+    </marker>
+    <marker id="trace-arrow" markerWidth="13" markerHeight="13" refX="11.5" refY="6.5"
+            orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1L12 6.5 1 12Z" fill="#167163"/>
+    </marker>
+    <style>
+      text {
+        font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+        text-anchor: middle;
+        fill: #1e293b;
+      }
+      .caption { font-size: 25px; font-weight: 700; }
+      .heading { font-size: 18px; font-weight: 700; text-anchor: start; }
+      .legend { font-size: 15px; fill: #475569; text-anchor: end; }
+      .heading, .value.decision-label { fill: #254c7e; }
+      .record text { font-size: 17px; }
+      .record .header text { fill: #fff; font-weight: 700; }
+      .selected-label { fill: #1b5b4f; font-weight: 700; }
+      .kind { font-size: 15px; fill: #475569; }
+      .value { font-size: 22px; font-weight: 700; }
+      .value.inactive-label { fill: #475569; }
+      .edge-label { font-size: 17px; font-weight: 600; }
+      .edge-label.selected-label { font-weight: 700; }
+      .decision, .leaf { stroke-width: 1.5; }
+      .decision { fill: #e7effb; stroke: #7798c3; }
+      .leaf { fill: #f0f3f7; stroke: #a7b5c5; }
+      .leaf.selected, .result-callout { fill: #e4f3ee; stroke: #76a99b; }
+      .tag { fill: #fff; stroke: #d6e2f1; }
+      .tag.selected { fill: #eff8f5; stroke: #a1c8bd; }
+      .edge, .trace { fill: none; }
+      .edge { stroke: #8496ac; stroke-width: 2; marker-end: url(#branch-arrow); }
+      .trace { stroke: #167163; stroke-width: 2.8; stroke-dasharray: 8 5; }
+      .trace.arrow { marker-end: url(#trace-arrow); }
+    </style>
+  </defs>
+
+  <rect width="920" height="586" fill="#fff"/>
+  <text class="caption" x="460" y="46">图 4-5　对一种未标记的脊椎动物分类</text>
+  <rect x="24" y="72" width="872" height="490" rx="14" fill="#f7f9fd" stroke="#dce6f3"/>
+
+  <text class="heading" x="58" y="106">未标记的数据</text>
+  <path class="trace" d="M650 101H687"/>
+  <text class="legend" x="862" y="106">虚线：火烈鸟的分类路径</text>
+
+  <g id="record" class="record">
+    <rect x="58" y="118" width="804" height="72" rx="2" fill="#fff"/>
+    <path d="M258 152h416v38H258z M730 152h132v38H730z" fill="#e4f3ee"/>
+    <rect x="58" y="118" width="804" height="34" fill="#284c7b"/>
+    <path d="M258 118v34 M542 118v34 M674 118v34 M730 118v34" fill="none" stroke="#59769a"/>
+    <path d="M258 152v38 M542 152v38 M674 152v38 M730 152v38" fill="none" stroke="#d0dfeb"/>
+    <rect x="58" y="118" width="804" height="72" fill="none" stroke="#b3c6df"/>
+    <g class="header">
+      <text x="158" y="141">名字</text><text x="400" y="141">体温</text><text x="608" y="141">胎生</text>
+      <text x="702" y="141">…</text><text x="796" y="141">类标号</text>
+    </g>
+    <g class="row">
+      <text x="158" y="177">火烈鸟</text><text class="selected-label" x="400" y="177">恒温</text>
+      <text class="selected-label" x="608" y="177">否</text><text x="702" y="177">…</text>
+      <text class="selected-label" x="796" y="177">?</text>
+    </g>
+  </g>
+
+  <path id="input" class="trace arrow" d="M400 190V213"/>
+  <g id="branches">
+    <g id="warm-blooded">
+      <path class="trace arrow" d="M400 281L240 343"/>
+      <rect class="tag selected" x="289" y="299" width="62" height="26" rx="13"/>
+      <text class="edge-label selected-label" x="320" y="318">恒温</text>
+    </g>
+    <g id="cold-blooded">
+      <path class="edge" d="M400 281L650 343"/>
+      <rect class="tag" x="494" y="299" width="62" height="26" rx="13"/>
+      <text class="edge-label" x="525" y="318">冷血</text>
+    </g>
+    <g id="live-birth">
+      <path class="edge" d="M240 413L144 473"/>
+      <rect class="tag" x="172" y="430" width="40" height="26" rx="13"/>
+      <text class="edge-label" x="192" y="449">是</text>
+    </g>
+    <g id="no-live-birth">
+      <path class="trace arrow" d="M240 413L350 473"/>
+      <rect class="tag selected" x="275" y="430" width="40" height="26" rx="13"/>
+      <text class="edge-label selected-label" x="295" y="449">否</text>
+    </g>
+  </g>
+
+  <g id="temperature">
+    <ellipse class="decision" cx="400" cy="247" rx="83" ry="34"/>
+    <text class="kind" x="400" y="243">根节点</text>
+    <text class="value decision-label" x="400" y="268">体温</text>
+  </g>
+  <g id="viviparity">
+    <ellipse class="decision" cx="240" cy="378" rx="83" ry="35"/>
+    <text class="kind" x="240" y="374">内部节点</text>
+    <text class="value decision-label" x="240" y="399">胎生</text>
+  </g>
+  <g id="cold-blooded-result">
+    <rect class="leaf" x="554" y="343" width="192" height="65" rx="8"/>
+    <text class="kind" x="650" y="368">叶节点</text>
+    <text class="value inactive-label" x="650" y="394">非哺乳动物</text>
+  </g>
+  <g id="live-birth-result">
+    <rect class="leaf" x="54" y="473" width="180" height="65" rx="8"/>
+    <text class="kind" x="144" y="498">叶节点</text>
+    <text class="value inactive-label" x="144" y="524">哺乳动物</text>
+  </g>
+  <g id="no-live-birth-result">
+    <rect class="leaf selected" x="254" y="473" width="192" height="65" rx="8"/>
+    <text class="kind" x="350" y="498">命中的叶节点</text>
+    <text class="value selected-label" x="350" y="524">非哺乳动物</text>
+  </g>
+
+  <!-- 将叶节点的预测结果送回输入记录的未知类标号。 -->
+  <g id="prediction">
+    <path class="trace arrow" d="M446 505.5H756Q796 505.5 796 466V190"/>
+    <rect class="result-callout" x="724" y="239" width="144" height="60" rx="8"/>
+    <text class="kind" x="796" y="261">预测类标号</text>
+    <text class="value selected-label" x="796" y="286">非哺乳动物</text>
+  </g>
+</svg>

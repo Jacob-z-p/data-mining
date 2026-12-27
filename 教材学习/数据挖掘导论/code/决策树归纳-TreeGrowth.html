@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>算法 4.1 决策树归纳 · TreeGrowth</title>
+  <style>
+    :root {
+      --ink: #1e293b;
+      --muted: #475569;
+      --line: #315c94;
+      --decision-fill: #e7effb;
+      --decision-stroke: #7798c3;
+      --decision-text: #254c7e;
+      --leaf-fill: #e9f5f1;
+      --leaf-stroke: #84afa3;
+      --leaf-text: #1b5b4f;
+      --mammal: #1b5b4f;
+      --mammal-bg: #e7f4ef;
+      --non: #6b4e2e;
+      --non-bg: #f6f0e6;
+      --card: #fff;
+      --bg: #f3f6fb;
+      --stroke: #d6e2f1;
+      --picked: #1e4f86;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+      line-height: 1.5;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 40px;
+    }
+    .kicker {
+      margin: 0 0 6px;
+      color: var(--line);
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    h1 {
+      margin: 0;
+      font-size: 26px;
+      line-height: 1.35;
+      font-weight: 700;
+    }
+    .blurb {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.15fr);
+      gap: 16px;
+      margin-top: 22px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 16px 16px 18px;
+    }
+    .panel h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .call {
+      margin: 6px 0 12px;
+      color: var(--decision-text);
+      font-family: Consolas, "Sarasa Mono SC", "Microsoft YaHei", monospace;
+      font-size: 14px;
+    }
+    .mix-label {
+      margin: 8px 0 0;
+      font-size: 14px;
+    }
+    .bar {
+      display: flex;
+      height: 10px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--stroke);
+    }
+    .bar .mam { background: var(--mammal); }
+    .bar .non { background: #c4a574; }
+    .recs {
+      list-style: none;
+      margin: 14px 0 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .rec {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-areas:
+        "name tag"
+        "attr route";
+      gap: 2px 8px;
+      align-items: center;
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--stroke);
+    }
+    .rec.mammal { background: var(--mammal-bg); border-color: #c9e4da; }
+    .rec.non { background: var(--non-bg); border-color: #eadcc6; }
+    .rec .nm { grid-area: name; font-weight: 700; }
+    .rec .tag {
+      grid-area: tag;
+      justify-self: end;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .rec.mammal .tag { color: var(--mammal); }
+    .rec.non .tag { color: var(--non); }
+    .rec .at, .rec .go {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .rec .at { grid-area: attr; }
+    .rec .go { grid-area: route; justify-self: end; color: var(--decision-text); font-weight: 650; }
+    .data-note, .legend, .aside, .formula {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .tree-panel { min-width: 0; }
+    svg { width: 100%; height: auto; display: block; }
+    svg text { font-family: inherit; }
+    .kind { font-size: 13px; fill: #475569; }
+    .value { font-size: 22px; font-weight: 700; }
+    .decision .value { fill: var(--decision-text); }
+    .leaf .value { fill: var(--leaf-text); }
+    .shape { stroke-width: 1.5; }
+    .decision .shape { fill: var(--decision-fill); stroke: var(--decision-stroke); }
+    .leaf .shape { fill: var(--leaf-fill); stroke: var(--leaf-stroke); }
+    .is-inspect .shape {
+      fill: #f8fafc;
+      stroke: #94a3b8;
+      stroke-dasharray: 6 4;
+    }
+    .is-inspect .value { fill: #64748b; }
+    .is-current .shape { stroke: var(--picked); stroke-width: 2.75; }
+    #tree .is-off { display: none; }
+    .edge { fill: none; stroke: var(--line); stroke-width: 2; }
+    .edge-tag { fill: #fff; stroke: var(--stroke); }
+    .edge-label { font-size: 15px; font-weight: 700; fill: var(--decision-text); }
+    .gains { margin-top: 16px; }
+    .gain-list { display: grid; gap: 8px; margin-top: 10px; }
+    .gain {
+      border: 1px solid var(--stroke);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #f8fafc;
+    }
+    .gain.is-picked {
+      border-color: var(--picked);
+      background: var(--decision-fill);
+    }
+    .gain.is-dead { opacity: 0.85; }
+    .gain-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: baseline;
+    }
+    .gain-name { font-weight: 700; }
+    .gain-num {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      color: var(--decision-text);
+    }
+    .gain p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+    .pick {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--picked);
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+      gap: 12px;
+      align-items: center;
+      margin-top: 16px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--stroke);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover:enabled { border-color: var(--decision-stroke); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--line);
+      outline-offset: 2px;
+    }
+    .slider { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+    .slider input { width: 100%; accent-color: var(--line); }
+    output {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      min-width: 3.2em;
+      text-align: right;
+    }
+    .aside { max-width: 78ch; }
+    @media (max-width: 860px) {
+      .layout, .recs, .controls { grid-template-columns: 1fr; }
+      h1 { font-size: 22px; }
+      output { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="kicker">算法 4.1 · TreeGrowth(E, F)</p>
+    <h1 id="title" aria-live="polite">第 1 行 · stopping_cond 为假</h1>
+    <p class="blurb" id="blurb">8 条记录里既有哺乳动物也有非哺乳动物，这一支还要继续分。</p>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="rec-heading">
+        <h2 id="rec-heading">当前调用的训练记录</h2>
+        <p class="call" id="call">TreeGrowth(全部 8 条)</p>
+        <div class="bar" id="bar" role="img" aria-label="哺乳动物 3 条，非哺乳动物 5 条">
+          <span class="mam" id="bar-mam" style="width: 37.5%"></span>
+          <span class="non" id="bar-non" style="width: 62.5%"></span>
+        </div>
+        <p class="mix-label" id="mix-label">哺乳 3 · 非哺乳 5</p>
+        <ul class="recs" id="recs"></ul>
+        <p class="data-note">示意数据。三条鲨都是冷血且胎生，使根结点上「胎生」不够纯，基尼增益才会先选体温。</p>
+      </section>
+
+      <section class="panel tree-panel" aria-labelledby="tree-heading">
+        <h2 id="tree-heading">已经长出的树</h2>
+        <svg id="tree" viewBox="0 0 720 470" role="img" aria-labelledby="tree-desc">
+          <title>决策树生长过程</title>
+          <desc id="tree-desc"></desc>
+          <defs>
+            <marker id="arrow" markerWidth="12" markerHeight="12" refX="10.5" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+              <path d="M1 1L11 6 1 11Z" fill="#315c94"></path>
+            </marker>
+          </defs>
+          <g id="edge-warm" class="is-off">
+            <path class="edge" d="M360 120 L220 182" marker-end="url(#arrow)"></path>
+            <rect class="edge-tag" x="258" y="136" width="52" height="26" rx="13"></rect>
+            <text class="edge-label" x="284" y="154" text-anchor="middle">恒温</text>
+          </g>
+          <g id="edge-cold" class="is-off">
+            <path class="edge" d="M360 120 L582 188" marker-end="url(#arrow)"></path>
+            <rect class="edge-tag" x="444" y="136" width="52" height="26" rx="13"></rect>
+            <text class="edge-label" x="470" y="154" text-anchor="middle">冷血</text>
+          </g>
+          <g id="edge-yes" class="is-off">
+            <path class="edge" d="M220 266 L132 360" marker-end="url(#arrow)"></path>
+            <rect class="edge-tag" x="156" y="296" width="40" height="26" rx="13"></rect>
+            <text class="edge-label" x="176" y="314" text-anchor="middle">是</text>
+          </g>
+          <g id="edge-no" class="is-off">
+            <path class="edge" d="M220 266 L342 360" marker-end="url(#arrow)"></path>
+            <rect class="edge-tag" x="261" y="296" width="40" height="26" rx="13"></rect>
+            <text class="edge-label" x="281" y="314" text-anchor="middle">否</text>
+          </g>
+          <g id="node-root" class="node decision is-inspect is-current">
+            <ellipse class="shape" cx="360" cy="78" rx="100" ry="42"></ellipse>
+            <text class="kind" id="root-kind" x="360" y="70" text-anchor="middle">当前调用</text>
+            <text class="value" id="root-value" x="360" y="96" text-anchor="middle">考察中</text>
+          </g>
+          <g id="node-warm" class="node decision is-off">
+            <ellipse class="shape" cx="220" cy="224" rx="100" ry="42"></ellipse>
+            <text class="kind" id="warm-kind" x="220" y="216" text-anchor="middle">当前调用</text>
+            <text class="value" id="warm-value" x="220" y="242" text-anchor="middle">考察中</text>
+          </g>
+          <g id="node-cold" class="node leaf is-off">
+            <rect class="shape" x="488" y="188" width="188" height="72" rx="8"></rect>
+            <text class="kind" x="582" y="216" text-anchor="middle">叶结点</text>
+            <text class="value" x="582" y="242" text-anchor="middle">非哺乳动物</text>
+          </g>
+          <g id="node-yes" class="node leaf is-off">
+            <rect class="shape" x="48" y="360" width="168" height="72" rx="8"></rect>
+            <text class="kind" x="132" y="388" text-anchor="middle">叶结点</text>
+            <text class="value" x="132" y="414" text-anchor="middle">哺乳动物</text>
+          </g>
+          <g id="node-no" class="node leaf is-off">
+            <rect class="shape" x="248" y="360" width="188" height="72" rx="8"></rect>
+            <text class="kind" x="342" y="388" text-anchor="middle">叶结点</text>
+            <text class="value" x="342" y="414" text-anchor="middle">非哺乳动物</text>
+          </g>
+        </svg>
+        <p class="legend">椭圆是属性测试，矩形是叶结点。虚线椭圆表示这一支正在考察，测试条件还没写入。</p>
+      </section>
+    </div>
+
+    <section class="panel gains" id="gains" hidden aria-labelledby="gain-heading">
+      <h2 id="gain-heading">候选分裂的基尼增益</h2>
+      <p class="formula" id="parent-i"></p>
+      <div class="gain-list" id="gain-list"></div>
+      <p class="formula">增益 = I(父) − Σ (n<sub>j</sub> / n) I(子)。I = 1 − Σ p<sub>i</sub>²，纯结点为 0。数字保留三位小数。</p>
+    </section>
+
+    <div class="controls">
+      <button type="button" id="prev">上一步</button>
+      <label class="slider">
+        <span>算法步骤</span>
+        <input id="step" type="range" min="1" max="8" value="1" step="1">
+      </label>
+      <output id="step-out" for="step">1 / 8</output>
+      <button type="button" id="next">下一步</button>
+    </div>
+    <p class="aside">若某个输出在当前 E 中没有记录，该子结点做成叶，类标号用父结点多数类。这组示意数据没有空分支。</p>
+  </div>
+  <script>
+    var animals = [
+      { name: "人", temp: "恒温", birth: "是", mammal: true },
+      { name: "鲸", temp: "恒温", birth: "是", mammal: true },
+      { name: "蝙蝠", temp: "恒温", birth: "是", mammal: true },
+      { name: "鸽", temp: "恒温", birth: "否", mammal: false },
+      { name: "鲑", temp: "冷血", birth: "否", mammal: false },
+      { name: "星鲨", temp: "冷血", birth: "是", mammal: false },
+      { name: "角鲨", temp: "冷血", birth: "是", mammal: false },
+      { name: "护士鲨", temp: "冷血", birth: "是", mammal: false }
+    ];
+
+    var steps = [
+      {
+        title: "第 1 行 · stopping_cond 为假",
+        blurb: "8 条记录里既有哺乳动物也有非哺乳动物，这一支还要继续分。",
+        call: "TreeGrowth(全部 8 条)",
+        keep: function (a) { return true; },
+        route: false,
+        focus: "root",
+        root: "inspect",
+        warm: "off",
+        cold: "off",
+        yes: "off",
+        no: "off",
+        gains: null,
+        tree: "尚未建结点。当前调用正考察全部 8 条记录，两类都有，stopping_cond 为假。"
+      },
+      {
+        title: "第 7 行 · find_best_split，test_cond = 体温",
+        blurb: "体温的基尼增益是 0.281，高于胎生的 0.094。",
+        call: "TreeGrowth(全部 8 条)",
+        keep: function (a) { return true; },
+        route: false,
+        focus: "root",
+        root: "decision",
+        warm: "off",
+        cold: "off",
+        yes: "off",
+        no: "off",
+        parent: "父结点 I = 1 − (3/8)² − (5/8)² = 0.469",
+        gains: [
+          { name: "体温", num: "增益 0.281", detail: "恒温 4 条，I = 0.375；冷血 4 条，I = 0。加权 0.188。", picked: true },
+          { name: "胎生", num: "增益 0.094", detail: "是 6 条，I = 0.500；否 2 条，I = 0。加权 0.375。", picked: false }
+        ],
+        tree: "根结点的测试条件是体温。两条候选增益里选中体温。"
+      },
+      {
+        title: "第 10 行 · 按体温划出两个子集",
+        blurb: "恒温 4 条进入 E_恒温，冷血 4 条进入 E_冷血。",
+        call: "TreeGrowth(全部 8 条)",
+        keep: function (a) { return true; },
+        route: true,
+        focus: "root",
+        root: "decision",
+        warm: "off",
+        cold: "off",
+        yes: "off",
+        no: "off",
+        gains: null,
+        tree: "根结点测试体温。记录已按恒温、冷血分开，子结点还没递归。"
+      },
+      {
+        title: "第 1–4 行、第 12 行 · 冷血子集建成叶",
+        blurb: "这 4 条都是非哺乳动物。建叶，边标为冷血。",
+        call: "TreeGrowth(冷血的 4 条)",
+        keep: function (a) { return a.temp === "冷血"; },
+        route: false,
+        focus: "cold",
+        root: "decision",
+        warm: "off",
+        cold: "leaf",
+        yes: "off",
+        no: "off",
+        gains: null,
+        tree: "根结点测试体温。冷血边指向叶结点非哺乳动物。"
+      },
+      {
+        title: "第 11 行 · 递归进入恒温子集",
+        blurb: "恒温的 4 条里两类都有，stopping_cond 为假。",
+        call: "TreeGrowth(恒温的 4 条)",
+        keep: function (a) { return a.temp === "恒温"; },
+        route: false,
+        focus: "warm",
+        root: "decision",
+        warm: "inspect",
+        cold: "leaf",
+        yes: "off",
+        no: "off",
+        gains: null,
+        tree: "冷血已是叶结点非哺乳动物。当前调用在恒温这一支，测试条件尚未写入。"
+      },
+      {
+        title: "第 7 行 · test_cond = 胎生",
+        blurb: "这 4 条都是恒温，体温分不开。胎生把它分成两个纯子集，增益 0.375。",
+        call: "TreeGrowth(恒温的 4 条)",
+        keep: function (a) { return a.temp === "恒温"; },
+        route: false,
+        focus: "warm",
+        root: "decision",
+        warm: "decision",
+        cold: "leaf",
+        yes: "off",
+        no: "off",
+        parent: "父结点 I = 1 − (3/4)² − (1/4)² = 0.375",
+        gains: [
+          { name: "体温", num: "不能再分", detail: "这 4 条都是恒温，这个属性只剩一个取值。", picked: false, dead: true },
+          { name: "胎生", num: "增益 0.375", detail: "是 3 条，I = 0；否 1 条，I = 0。加权 0。", picked: true }
+        ],
+        tree: "恒温结点的测试条件是胎生。体温在这 4 条上已无区分度。"
+      },
+      {
+        title: "第 1–4 行、第 12 行 · 胎生子集建成叶",
+        blurb: "人、鲸、蝙蝠都是哺乳动物。边标为「是」。",
+        call: "TreeGrowth(恒温且胎生的 3 条)",
+        keep: function (a) { return a.temp === "恒温" && a.birth === "是"; },
+        route: false,
+        focus: "yes",
+        root: "decision",
+        warm: "decision",
+        cold: "leaf",
+        yes: "leaf",
+        no: "off",
+        gains: null,
+        tree: "胎生为是的边指向叶结点哺乳动物。非胎生那一支还没建。"
+      },
+      {
+        title: "第 15 行 · 返回根结点",
+        blurb: "鸽是非哺乳动物。这一支建叶后，两层递归都返回，得到整棵树。",
+        call: "TreeGrowth(恒温且非胎生的 1 条)",
+        keep: function (a) { return a.temp === "恒温" && a.birth === "否"; },
+        route: false,
+        focus: "no",
+        root: "decision",
+        warm: "decision",
+        cold: "leaf",
+        yes: "leaf",
+        no: "leaf",
+        gains: null,
+        tree: "完整决策树。体温为冷血则非哺乳动物；恒温且胎生则哺乳动物；恒温且非胎生则非哺乳动物。"
+      }
+    ];
+
+    var title = document.getElementById("title");
+    var blurb = document.getElementById("blurb");
+    var call = document.getElementById("call");
+    var recs = document.getElementById("recs");
+    var bar = document.getElementById("bar");
+    var barMam = document.getElementById("bar-mam");
+    var barNon = document.getElementById("bar-non");
+    var mixLabel = document.getElementById("mix-label");
+    var gains = document.getElementById("gains");
+    var gainList = document.getElementById("gain-list");
+    var parentI = document.getElementById("parent-i");
+    var treeDesc = document.getElementById("tree-desc");
+    var range = document.getElementById("step");
+    var out = document.getElementById("step-out");
+    var prev = document.getElementById("prev");
+    var next = document.getElementById("next");
+
+    function setShown(id, on) {
+      document.getElementById(id).classList.toggle("is-off", !on);
+    }
+
+    function setNode(id, mode, focused) {
+      var node = document.getElementById(id);
+      node.classList.toggle("is-off", mode === "off");
+      node.classList.toggle("is-inspect", mode === "inspect");
+      node.classList.toggle("is-current", focused);
+    }
+
+    function render(n) {
+      var step = steps[n - 1];
+      title.textContent = step.title;
+      blurb.textContent = step.blurb;
+      call.textContent = step.call;
+      treeDesc.textContent = step.tree;
+      out.textContent = n + " / " + steps.length;
+      range.value = String(n);
+      range.setAttribute("aria-valuetext", step.title);
+      prev.disabled = n === 1;
+      next.disabled = n === steps.length;
+
+      var rows = animals.filter(step.keep);
+      var mam = 0;
+      var i;
+      for (i = 0; i < rows.length; i++) if (rows[i].mammal) mam += 1;
+      var non = rows.length - mam;
+      var mamPct = rows.length ? (100 * mam / rows.length) : 0;
+      var nonPct = rows.length ? (100 * non / rows.length) : 0;
+      barMam.style.width = mamPct + "%";
+      barNon.style.width = nonPct + "%";
+      bar.setAttribute("aria-label", "哺乳 " + mam + " 条，非哺乳 " + non + " 条");
+      mixLabel.textContent = "哺乳 " + mam + " · 非哺乳 " + non;
+
+      recs.textContent = "";
+      for (i = 0; i < rows.length; i++) {
+        var a = rows[i];
+        var li = document.createElement("li");
+        li.className = "rec " + (a.mammal ? "mammal" : "non");
+        var nm = document.createElement("span");
+        nm.className = "nm";
+        nm.textContent = a.name;
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = a.mammal ? "哺乳" : "非哺乳";
+        var at = document.createElement("span");
+        at.className = "at";
+        at.textContent = a.temp + " · 胎生" + a.birth;
+        li.appendChild(nm);
+        li.appendChild(tag);
+        li.appendChild(at);
+        if (step.route) {
+          var go = document.createElement("span");
+          go.className = "go";
+          go.textContent = "→ " + a.temp;
+          li.appendChild(go);
+        }
+        recs.appendChild(li);
+      }
+
+      setNode("node-root", step.root, step.focus === "root");
+      setNode("node-warm", step.warm, step.focus === "warm");
+      setNode("node-cold", step.cold, step.focus === "cold");
+      setNode("node-yes", step.yes, step.focus === "yes");
+      setNode("node-no", step.no, step.focus === "no");
+      setShown("edge-warm", step.warm !== "off");
+      setShown("edge-cold", step.cold !== "off");
+      setShown("edge-yes", step.yes !== "off");
+      setShown("edge-no", step.no !== "off");
+
+      document.getElementById("root-kind").textContent = step.root === "inspect" ? "当前调用" : "根结点";
+      document.getElementById("root-value").textContent = step.root === "inspect" ? "考察中" : "体温";
+      document.getElementById("warm-kind").textContent = step.warm === "inspect" ? "当前调用" : "内部结点";
+      document.getElementById("warm-value").textContent = step.warm === "inspect" ? "考察中" : "胎生";
+
+      var hasGains = !!step.gains;
+      gains.hidden = !hasGains;
+      gainList.textContent = "";
+      if (hasGains) {
+        parentI.textContent = step.parent;
+        for (i = 0; i < step.gains.length; i++) {
+          var g = step.gains[i];
+          var card = document.createElement("article");
+          card.className = "gain" + (g.picked ? " is-picked" : "") + (g.dead ? " is-dead" : "");
+          var top = document.createElement("div");
+          top.className = "gain-top";
+          var name = document.createElement("span");
+          name.className = "gain-name";
+          name.textContent = g.name;
+          var num = document.createElement("span");
+          num.className = "gain-num";
+          num.textContent = g.num;
+          top.appendChild(name);
+          top.appendChild(num);
+          var detail = document.createElement("p");
+          detail.textContent = g.detail;
+          card.appendChild(top);
+          card.appendChild(detail);
+          if (g.picked) {
+            var pick = document.createElement("span");
+            pick.className = "pick";
+            pick.textContent = "选中";
+            card.appendChild(pick);
+          }
+          gainList.appendChild(card);
+        }
+      }
+    }
+
+    function go(n) {
+      if (n < 1 || n > steps.length) return;
+      render(n);
+    }
+
+    range.addEventListener("input", function () { go(Number(range.value)); });
+    prev.addEventListener("click", function () { go(Number(range.value) - 1); });
+    next.addEventListener("click", function () { go(Number(range.value) + 1); });
+    render(1);
+  </script>
+</body>
+</html>

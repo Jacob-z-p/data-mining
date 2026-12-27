@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>算法 5.1 顺序覆盖</title>
+  <style>
+    :root {
+      --ink: #1e293b;
+      --muted: #475569;
+      --line: #315c94;
+      --decision-fill: #e7effb;
+      --decision-stroke: #7798c3;
+      --decision-text: #254c7e;
+      --leaf-fill: #e9f5f1;
+      --leaf-stroke: #84afa3;
+      --leaf-text: #1b5b4f;
+      --y3: #6b4e2e;
+      --y3-bg: #f6f0e6;
+      --card: #fff;
+      --bg: #f3f6fb;
+      --stroke: #d6e2f1;
+      --picked: #1e4f86;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 40px; }
+    .kicker {
+      margin: 0 0 6px;
+      color: var(--line);
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    h1 { margin: 0; font-size: 26px; line-height: 1.35; font-weight: 700; }
+    .blurb { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.15fr);
+      gap: 16px;
+      margin-top: 22px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 16px 16px 18px;
+    }
+    .panel h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    .call {
+      margin: 6px 0 12px;
+      color: var(--decision-text);
+      font-family: Consolas, "Sarasa Mono SC", "Microsoft YaHei", monospace;
+      font-size: 14px;
+    }
+    .recs {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .rec {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-areas: "name tag" "attr route";
+      gap: 2px 8px;
+      align-items: center;
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--stroke);
+      background: #f8fafc;
+    }
+    .rec.y1 { background: var(--decision-fill); border-color: #c5d7ee; }
+    .rec.y2 { background: var(--leaf-fill); border-color: #c9e4da; }
+    .rec.y3 { background: var(--y3-bg); border-color: #eadcc6; }
+    .rec.gone { background: #f1f5f9; border-color: var(--stroke); color: #64748b; }
+    .rec .nm { grid-area: name; font-weight: 700; }
+    .rec .tag { grid-area: tag; justify-self: end; font-size: 13px; font-weight: 700; }
+    .rec.y1 .tag { color: var(--decision-text); }
+    .rec.y2 .tag { color: var(--leaf-text); }
+    .rec.y3 .tag { color: var(--y3); }
+    .rec.gone .tag { color: #64748b; }
+    .rec .at, .rec .go { font-size: 13px; color: var(--muted); }
+    .rec .at { grid-area: attr; }
+    .rec .go { grid-area: route; justify-self: end; color: var(--decision-text); font-weight: 650; }
+    .data-note, .legend, .aside { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+    svg { width: 100%; height: auto; display: block; }
+    svg text { font-family: inherit; fill: var(--ink); }
+    #plane .is-off { display: none; }
+    #plane .frame { fill: none; stroke: var(--ink); stroke-width: 1; }
+    #plane .grid { fill: none; stroke: var(--stroke); stroke-width: 1; }
+    #plane .region { stroke-width: 1.5; }
+    #plane .region.y1 { fill: #254c7e; fill-opacity: 0.14; stroke: #7798c3; }
+    #plane .region.y2 { fill: #1b5b4f; fill-opacity: 0.14; stroke: #84afa3; }
+    #plane .region.is-current { stroke: var(--picked); stroke-width: 2.5; fill-opacity: 0.24; }
+    #plane .mark { stroke-width: 1.5; }
+    #plane .y1 .mark { fill: var(--decision-text); stroke: var(--decision-text); }
+    #plane .y2 .mark { fill: var(--leaf-text); stroke: var(--leaf-text); }
+    #plane .y3 .mark { fill: var(--y3); stroke: var(--y3); }
+    #plane .is-gone .mark { fill: #e2e8f0; stroke: #94a3b8; }
+    #plane .ring { fill: none; stroke: var(--picked); stroke-width: 1.5; }
+    #plane .tick { font-size: 13px; fill: var(--muted); }
+    #plane .axis-name { font-size: 14px; font-weight: 650; }
+    #plane .rule-name { font-size: 14px; font-weight: 700; fill: var(--decision-text); }
+    .rules-head { margin-top: 16px; }
+    .rules { margin: 8px 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 8px; }
+    .rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .fresh {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--picked);
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+      gap: 12px;
+      align-items: center;
+      margin-top: 16px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--stroke);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover:enabled { border-color: var(--decision-stroke); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
+    .slider { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+    .slider input { width: 100%; accent-color: var(--line); }
+    output { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3.2em; text-align: right; }
+    .aside { max-width: 78ch; }
+    @media (max-width: 860px) {
+      .layout, .recs, .controls { grid-template-columns: 1fr; }
+      h1 { font-size: 22px; }
+      output { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="kicker">算法 5.1 · 顺序覆盖</p>
+    <h1 id="title" aria-live="polite">第 1–3 行 · E 为全部记录，R 为空</h1>
+    <p class="blurb" id="blurb">类顺序是 y1、y2、y3。只对前两类学规则，y3 留到最后做默认类。</p>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="rec-heading">
+        <h2 id="rec-heading">训练集 E</h2>
+        <p class="call" id="call">仍在 E 中 12 条</p>
+        <ul class="recs" id="recs"></ul>
+        <p class="data-note">示意坐标。中间这个 y3 夹在两团 y1 之间，一条合取盖不住全部 y1。Learn-One-Rule 在这里不展开，终止条件是当前类在 E 中已经没有记录。</p>
+      </section>
+
+      <section class="panel" aria-labelledby="plane-heading">
+        <h2 id="plane-heading">长度–宽度平面</h2>
+        <svg id="plane" viewBox="0 0 520 500" role="img" aria-labelledby="plane-desc">
+          <title>顺序覆盖的规则区域</title>
+          <desc id="plane-desc"></desc>
+          <g id="grids"></g>
+          <g id="regions"></g>
+          <rect id="frame" class="frame"></rect>
+          <g id="points"></g>
+          <g id="ann"></g>
+        </svg>
+        <p class="legend">圆是 y1，方是 y2，菱形是 y3。实线框是本步抽出的规则，浅色框是已经写入 R 的规则。灰点表示已离开训练集。</p>
+        <h2 class="rules-head">规则表 R</h2>
+        <p class="data-note" id="rules-empty">规则表为空</p>
+        <ol class="rules" id="rules"></ol>
+      </section>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="prev">上一步</button>
+      <label class="slider">
+        <span>算法步骤</span>
+        <input id="step" type="range" min="1" max="8" value="1" step="1">
+      </label>
+      <output id="step-out" for="step">1 / 8</output>
+      <button type="button" id="next">下一步</button>
+    </div>
+    <p class="aside">这里的顺序是抽取顺序。预测时按 R 从前到后匹配，第一条命中即采用，所以默认规则放在最后。</p>
+  </div>
+  <script>
+    var points = [
+      { id: "左1", x: 1.1, y: 4.2, cls: "y1", shape: "circle", rule: 1 },
+      { id: "左2", x: 1.8, y: 4.8, cls: "y1", shape: "circle", rule: 1 },
+      { id: "左3", x: 2.2, y: 4.0, cls: "y1", shape: "circle", rule: 1 },
+      { id: "右1", x: 4.4, y: 4.6, cls: "y1", shape: "circle", rule: 2 },
+      { id: "右2", x: 5.2, y: 4.2, cls: "y1", shape: "circle", rule: 2 },
+      { id: "下1", x: 1.0, y: 1.2, cls: "y2", shape: "square", rule: 3 },
+      { id: "下2", x: 1.8, y: 1.9, cls: "y2", shape: "square", rule: 3 },
+      { id: "下3", x: 2.2, y: 1.1, cls: "y2", shape: "square", rule: 3 },
+      { id: "中间", x: 3.2, y: 4.6, cls: "y3", shape: "diamond", rule: 4 },
+      { id: "右下", x: 4.4, y: 1.6, cls: "y3", shape: "diamond", rule: 4 },
+      { id: "远右", x: 5.2, y: 2.2, cls: "y3", shape: "diamond", rule: 4 },
+      { id: "中下", x: 3.4, y: 2.8, cls: "y3", shape: "diamond", rule: 4 }
+    ];
+
+    var regions = [
+      { id: 1, x0: 0, x1: 2.6, y0: 3.5, y1: 6, cls: "y1", label: "r1", ly: 5.72 },
+      { id: 2, x0: 3.8, x1: 6, y0: 3.6, y1: 6, cls: "y1", label: "r2", ly: 5.72 },
+      { id: 3, x0: 0, x1: 2.8, y0: 0, y1: 2.5, cls: "y2", label: "r3", ly: 0.38 }
+    ];
+
+    var ruleText = {
+      1: "长度≤2.6 且 宽度≥3.5 → y1",
+      2: "长度≥3.8 且 宽度≥3.6 → y1",
+      3: "长度≤2.8 且 宽度≤2.5 → y2",
+      4: "{} → y3"
+    };
+
+    var steps = [
+      {
+        title: "第 1–3 行 · E 为全部记录，R 为空",
+        blurb: "类顺序是 y1、y2、y3。只对前两类学规则，y3 留到最后做默认类。",
+        on: [], cur: 0, covered: [], removed: [], rules: [], fresh: 0,
+        plane: "全部 12 个点都在训练集里，规则表还是空的。"
+      },
+      {
+        title: "第 6 行 · Learn-One-Rule 抽出 r1",
+        blurb: "左上三个 y1 落进 r1。中间这个 y3 把两团 y1 隔开，右上还盖不住。",
+        on: [1], cur: 1, covered: [1], removed: [], rules: [], fresh: 0,
+        plane: "实线框 r1 盖住左上三个圆点。中间的菱形在框外。"
+      },
+      {
+        title: "第 7–8 行 · 删除被盖住的记录并追加 r1",
+        blurb: "左1、左2、左3 离开训练集，r1 写到规则表末尾。",
+        on: [1], cur: 0, covered: [], removed: [1], rules: [1], fresh: 1,
+        plane: "左上三个 y1 已变成灰点。浅色框 r1 留在图上，表示规则已写入。"
+      },
+      {
+        title: "第 6 行 · y1 还有剩余，再抽出 r2",
+        blurb: "右上两个 y1 还在 E 里，while 继续。",
+        on: [1, 2], cur: 2, covered: [2], removed: [1], rules: [1], fresh: 0,
+        plane: "实线框 r2 盖住右上两个圆点。r1 仍是已经写入的浅色框。"
+      },
+      {
+        title: "第 7–8 行 · 删除并写入 r2",
+        blurb: "y1 已经没有剩余记录，这一类的循环结束。",
+        on: [1, 2], cur: 0, covered: [], removed: [1, 2], rules: [1, 2], fresh: 2,
+        plane: "五个 y1 都已离开训练集。r1 和 r2 都在规则表里。"
+      },
+      {
+        title: "第 4、6 行 · 进入 y2，抽出 r3",
+        blurb: "左下三个 y2 落进 r3。",
+        on: [1, 2, 3], cur: 3, covered: [3], removed: [1, 2], rules: [1, 2], fresh: 0,
+        plane: "实线框 r3 盖住左下三个方点。"
+      },
+      {
+        title: "第 7–8 行 · 删除并写入 r3",
+        blurb: "y2 已经没有剩余记录。剩下的都是 y3。",
+        on: [1, 2, 3], cur: 0, covered: [], removed: [1, 2, 3], rules: [1, 2, 3], fresh: 3,
+        plane: "y1 和 y2 都已离开训练集。四个菱形还在 E 里。"
+      },
+      {
+        title: "第 11 行 · 写入默认规则",
+        blurb: "仍留在 E 里的是 y3。空条件接到规则表末尾。",
+        on: [1, 2, 3], cur: 0, covered: [4], removed: [1, 2, 3], rules: [1, 2, 3, 4], fresh: 4,
+        plane: "没有新的矩形。默认规则没有条件，前面的规则都不命中时落到 y3。"
+      }
+    ];
+
+    var padL = 48;
+    var padT = 18;
+    var size = 440;
+
+    function X(v) { return padL + (v / 6) * size; }
+    function Y(v) { return padT + ((6 - v) / 6) * size; }
+
+    function svgEl(name) {
+      return document.createElementNS("http://www.w3.org/2000/svg", name);
+    }
+
+    function has(list, n) {
+      return list.indexOf(n) !== -1;
+    }
+
+    function buildPlane() {
+      var grids = document.getElementById("grids");
+      var t;
+      for (t = 2; t <= 4; t += 2) {
+        var v = svgEl("line");
+        v.setAttribute("class", "grid");
+        v.setAttribute("x1", X(t));
+        v.setAttribute("x2", X(t));
+        v.setAttribute("y1", padT);
+        v.setAttribute("y2", padT + size);
+        grids.appendChild(v);
+        var h = svgEl("line");
+        h.setAttribute("class", "grid");
+        h.setAttribute("y1", Y(t));
+        h.setAttribute("y2", Y(t));
+        h.setAttribute("x1", padL);
+        h.setAttribute("x2", padL + size);
+        grids.appendChild(h);
+      }
+      var frame = document.getElementById("frame");
+      frame.setAttribute("x", padL);
+      frame.setAttribute("y", padT);
+      frame.setAttribute("width", size);
+      frame.setAttribute("height", size);
+
+      var ann = document.getElementById("ann");
+      for (t = 0; t <= 6; t += 2) {
+        var xt = svgEl("text");
+        xt.setAttribute("class", "tick");
+        xt.setAttribute("x", X(t));
+        xt.setAttribute("y", padT + size + 18);
+        xt.setAttribute("text-anchor", "middle");
+        xt.textContent = String(t);
+        ann.appendChild(xt);
+        var yt = svgEl("text");
+        yt.setAttribute("class", "tick");
+        yt.setAttribute("x", padL - 8);
+        yt.setAttribute("y", Y(t));
+        yt.setAttribute("text-anchor", "end");
+        yt.setAttribute("dominant-baseline", "middle");
+        yt.textContent = String(t);
+        ann.appendChild(yt);
+      }
+      var xlab = svgEl("text");
+      xlab.setAttribute("class", "axis-name");
+      xlab.setAttribute("text-anchor", "middle");
+      xlab.setAttribute("x", padL + size / 2);
+      xlab.setAttribute("y", padT + size + 38);
+      xlab.textContent = "长度";
+      ann.appendChild(xlab);
+      var ylab = svgEl("text");
+      ylab.setAttribute("class", "axis-name");
+      ylab.setAttribute("text-anchor", "middle");
+      ylab.setAttribute("dominant-baseline", "middle");
+      var ly = padT + size / 2;
+      ylab.setAttribute("x", 16);
+      ylab.setAttribute("y", ly);
+      ylab.setAttribute("transform", "rotate(-90 16 " + ly + ")");
+      ylab.textContent = "宽度";
+      ann.appendChild(ylab);
+
+      var regionLayer = document.getElementById("regions");
+      var i;
+      for (i = 0; i < regions.length; i++) {
+        var reg = regions[i];
+        var g = svgEl("g");
+        g.setAttribute("id", "reg-" + reg.id);
+        g.setAttribute("class", "is-off");
+        var rect = svgEl("rect");
+        rect.setAttribute("class", "region " + reg.cls);
+        var x = X(reg.x0);
+        var y = Y(reg.y1);
+        rect.setAttribute("x", x);
+        rect.setAttribute("y", y);
+        rect.setAttribute("width", X(reg.x1) - x);
+        rect.setAttribute("height", Y(reg.y0) - y);
+        g.appendChild(rect);
+        var lab = svgEl("text");
+        lab.setAttribute("class", "rule-name");
+        lab.setAttribute("x", x + 8);
+        lab.setAttribute("y", Y(reg.ly));
+        lab.textContent = reg.label;
+        g.appendChild(lab);
+        regionLayer.appendChild(g);
+      }
+
+      var layer = document.getElementById("points");
+      for (i = 0; i < points.length; i++) {
+        var p = points[i];
+        var node = svgEl("g");
+        node.setAttribute("id", "pt-" + p.id);
+        node.setAttribute("class", "pt " + p.cls);
+        var cx = X(p.x);
+        var cy = Y(p.y);
+        var ring = svgEl("circle");
+        ring.setAttribute("class", "ring is-off");
+        ring.setAttribute("cx", cx);
+        ring.setAttribute("cy", cy);
+        ring.setAttribute("r", 12);
+        node.appendChild(ring);
+        if (p.shape === "circle") {
+          var c = svgEl("circle");
+          c.setAttribute("class", "mark");
+          c.setAttribute("cx", cx);
+          c.setAttribute("cy", cy);
+          c.setAttribute("r", 6);
+          node.appendChild(c);
+        } else if (p.shape === "square") {
+          var s = svgEl("rect");
+          s.setAttribute("class", "mark");
+          s.setAttribute("x", cx - 5);
+          s.setAttribute("y", cy - 5);
+          s.setAttribute("width", 10);
+          s.setAttribute("height", 10);
+          node.appendChild(s);
+        } else {
+          var d = svgEl("polygon");
+          d.setAttribute("class", "mark");
+          var r = 7;
+          d.setAttribute("points", [
+            cx + "," + (cy - r),
+            (cx + r) + "," + cy,
+            cx + "," + (cy + r),
+            (cx - r) + "," + cy
+          ].join(" "));
+          node.appendChild(d);
+        }
+        if (p.id === "中间") {
+          var name = svgEl("text");
+          name.setAttribute("class", "tick");
+          name.setAttribute("x", cx);
+          name.setAttribute("y", cy - 16);
+          name.setAttribute("text-anchor", "middle");
+          name.textContent = "中间";
+          node.appendChild(name);
+        }
+        layer.appendChild(node);
+      }
+    }
+
+    var title = document.getElementById("title");
+    var blurb = document.getElementById("blurb");
+    var call = document.getElementById("call");
+    var recs = document.getElementById("recs");
+    var rulesEl = document.getElementById("rules");
+    var rulesEmpty = document.getElementById("rules-empty");
+    var planeDesc = document.getElementById("plane-desc");
+    var range = document.getElementById("step");
+    var out = document.getElementById("step-out");
+    var prev = document.getElementById("prev");
+    var next = document.getElementById("next");
+
+    function render(n) {
+      var step = steps[n - 1];
+      title.textContent = step.title;
+      blurb.textContent = step.blurb;
+      planeDesc.textContent = step.plane;
+      out.textContent = n + " / " + steps.length;
+      range.value = String(n);
+      range.setAttribute("aria-valuetext", step.title);
+      prev.disabled = n === 1;
+      next.disabled = n === steps.length;
+
+      var stay = 0;
+      var i;
+      for (i = 0; i < points.length; i++) {
+        if (!has(step.removed, points[i].rule)) stay += 1;
+      }
+      call.textContent = "仍在 E 中 " + stay + " 条";
+
+      recs.textContent = "";
+      for (i = 0; i < points.length; i++) {
+        var p = points[i];
+        var gone = has(step.removed, p.rule);
+        var covered = has(step.covered, p.rule);
+        var li = document.createElement("li");
+        li.className = "rec " + (gone ? "gone" : p.cls);
+        var nm = document.createElement("span");
+        nm.className = "nm";
+        nm.textContent = p.id;
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = gone ? "已移出" : p.cls;
+        var at = document.createElement("span");
+        at.className = "at";
+        at.textContent = "长度 " + p.x.toFixed(1) + " · 宽度 " + p.y.toFixed(1);
+        li.appendChild(nm);
+        li.appendChild(tag);
+        li.appendChild(at);
+        if (covered && !gone) {
+          var go = document.createElement("span");
+          go.className = "go";
+          go.textContent = p.rule === 4 ? "→ 默认" : "→ r" + p.rule;
+          li.appendChild(go);
+        }
+        recs.appendChild(li);
+
+        var node = document.getElementById("pt-" + p.id);
+        node.classList.toggle("is-gone", gone);
+        node.querySelector(".ring").classList.toggle("is-off", !(covered && !gone));
+      }
+
+      for (i = 0; i < regions.length; i++) {
+        var id = regions[i].id;
+        var g = document.getElementById("reg-" + id);
+        var on = has(step.on, id);
+        g.classList.toggle("is-off", !on);
+        g.querySelector(".region").classList.toggle("is-current", step.cur === id);
+      }
+
+      var hasRules = step.rules.length > 0;
+      rulesEmpty.hidden = hasRules;
+      rulesEl.hidden = !hasRules;
+      rulesEl.textContent = "";
+      for (i = 0; i < step.rules.length; i++) {
+        var rn = step.rules[i];
+        var item = document.createElement("li");
+        item.className = "rule";
+        var text = document.createElement("span");
+        text.textContent = ruleText[rn];
+        item.appendChild(text);
+        if (step.fresh === rn) {
+          var badge = document.createElement("span");
+          badge.className = "fresh";
+          badge.textContent = "本步追加";
+          item.appendChild(badge);
+        }
+        rulesEl.appendChild(item);
+      }
+    }
+
+    function go(n) {
+      if (n < 1 || n > steps.length) return;
+      render(n);
+    }
+
+    buildPlane();
+    range.addEventListener("input", function () { go(Number(range.value)); });
+    prev.addEventListener("click", function () { go(Number(range.value) - 1); });
+    next.addEventListener("click", function () { go(Number(range.value) + 1); });
+    render(1);
+  </script>
+</body>
+</html>

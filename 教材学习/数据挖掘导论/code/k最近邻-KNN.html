@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>算法 5.2 k 最近邻分类</title>
+  <style>
+    :root {
+      --ink: #1e293b;
+      --muted: #475569;
+      --line: #315c94;
+      --decision-fill: #e7effb;
+      --decision-stroke: #7798c3;
+      --decision-text: #254c7e;
+      --leaf-fill: #e9f5f1;
+      --leaf-stroke: #84afa3;
+      --leaf-text: #1b5b4f;
+      --card: #fff;
+      --bg: #f3f6fb;
+      --stroke: #d6e2f1;
+      --picked: #1e4f86;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 40px; }
+    .kicker {
+      margin: 0 0 6px;
+      color: var(--line);
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    h1 { margin: 0; font-size: 26px; line-height: 1.35; font-weight: 700; }
+    .blurb { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.15fr);
+      gap: 16px;
+      margin-top: 22px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 16px 16px 18px;
+    }
+    .panel h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    .call {
+      margin: 6px 0 12px;
+      color: var(--decision-text);
+      font-family: Consolas, "Sarasa Mono SC", "Microsoft YaHei", monospace;
+      font-size: 14px;
+    }
+    .recs {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .rec {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-areas: "name tag" "attr route";
+      gap: 2px 8px;
+      align-items: center;
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--stroke);
+      background: #f8fafc;
+    }
+    .rec.A { background: var(--decision-fill); border-color: #c5d7ee; }
+    .rec.B { background: var(--leaf-fill); border-color: #c9e4da; }
+    .rec .nm { grid-area: name; font-weight: 700; }
+    .rec .tag { grid-area: tag; justify-self: end; font-size: 13px; font-weight: 700; }
+    .rec.A .tag { color: var(--decision-text); }
+    .rec.B .tag { color: var(--leaf-text); }
+    .rec .at, .rec .go { font-size: 13px; color: var(--muted); }
+    .rec .at { grid-area: attr; }
+    .rec .go { grid-area: route; justify-self: end; color: var(--decision-text); font-weight: 650; }
+    .data-note, .legend, .aside, .formula { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+    .wrap [hidden] { display: none !important; }
+    .votes { margin-top: 14px; display: grid; gap: 8px; }
+    .vote {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid var(--stroke);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #f8fafc;
+    }
+    .vote.is-picked { border-color: var(--picked); background: var(--decision-fill); }
+    .vote-name { font-weight: 700; }
+    .vote-num { font-weight: 700; color: var(--decision-text); font-variant-numeric: tabular-nums; }
+    .pick { font-size: 13px; font-weight: 700; color: var(--picked); }
+    svg { width: 100%; height: auto; display: block; }
+    svg text { font-family: inherit; fill: var(--ink); }
+    #plane .is-off { display: none; }
+    #plane .frame { fill: none; stroke: var(--ink); stroke-width: 1; }
+    #plane .grid { fill: none; stroke: var(--stroke); stroke-width: 1; }
+    #plane .link { fill: none; stroke: var(--line); stroke-width: 1.5; }
+    #plane .link.is-out { stroke: #94a3b8; stroke-dasharray: 5 4; }
+    #plane .mark { stroke-width: 1.5; }
+    #plane .A .mark { fill: var(--decision-text); stroke: var(--decision-text); }
+    #plane .B .mark { fill: var(--leaf-text); stroke: var(--leaf-text); }
+    #plane .ring { fill: none; stroke: var(--picked); stroke-width: 1.5; }
+    #plane .z-mark { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+    #plane .z-mark.is-a { fill: var(--decision-text); stroke: var(--picked); }
+    #plane .tick { font-size: 13px; fill: var(--muted); }
+    #plane .axis-name, #plane .z-label, #plane .d-label { font-size: 14px; font-weight: 650; }
+    #plane .d-label { fill: var(--decision-text); }
+    #plane .tag-bg { fill: #fff; stroke: var(--stroke); }
+    .controls {
+      display: grid;
+      grid-template-columns: auto 1fr auto auto;
+      gap: 12px;
+      align-items: center;
+      margin-top: 16px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--stroke);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover:enabled { border-color: var(--decision-stroke); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
+    .slider { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+    .slider input { width: 100%; accent-color: var(--line); }
+    output { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3.2em; text-align: right; }
+    .aside { max-width: 78ch; }
+    @media (max-width: 860px) {
+      .layout, .recs, .controls { grid-template-columns: 1fr; }
+      h1 { font-size: 22px; }
+      output { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="kicker">算法 5.2 · k 最近邻分类</p>
+    <h1 id="title" aria-live="polite">第 1 行 · k = 5，D 与测试点 z</h1>
+    <p class="blurb" id="blurb">6 个训练点已知类别。z = (5, 5) 的类标号还要由近邻投票决定。</p>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="rec-heading">
+        <h2 id="rec-heading">训练集 D</h2>
+        <p class="call" id="call">k = 5 · z = (5, 5)</p>
+        <ul class="recs" id="recs"></ul>
+        <div class="votes" id="votes" hidden>
+          <article class="vote is-picked">
+            <span class="vote-name">A</span>
+            <span class="vote-num">3 票</span>
+            <span class="pick">选中 y′ = A</span>
+          </article>
+          <article class="vote">
+            <span class="vote-name">B</span>
+            <span class="vote-num">2 票</span>
+          </article>
+          <p class="formula">按距离从近到远：甲 A、乙 B、丙 A、丁 A、戊 B。</p>
+        </div>
+        <p class="data-note">示意坐标，距离是欧氏距离。丙到 z 是 √8 ≈ 2.83，其余五个距离都是整数，没有并列。</p>
+      </section>
+
+      <section class="panel" aria-labelledby="plane-heading">
+        <h2 id="plane-heading">测试点与训练点</h2>
+        <svg id="plane" viewBox="0 0 520 500" role="img" aria-labelledby="plane-desc">
+          <title>k 最近邻的距离与投票</title>
+          <desc id="plane-desc"></desc>
+          <g id="grids"></g>
+          <rect id="frame" class="frame"></rect>
+          <g id="links"></g>
+          <g id="points"></g>
+          <g id="z-node">
+            <circle id="z-mark" class="z-mark" r="8"></circle>
+            <text id="z-label" class="z-label" text-anchor="middle">z</text>
+          </g>
+          <g id="ann"></g>
+        </svg>
+        <p class="legend">圆是 A，方是 B，空心点是尚未分类的 z。连线只在算出距离后出现；圈出 Dz 之后，只保留最近的 5 条。</p>
+      </section>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="prev">上一步</button>
+      <label class="slider">
+        <span>算法步骤</span>
+        <input id="step" type="range" min="1" max="4" value="1" step="1">
+      </label>
+      <output id="step-out" for="step">1 / 4</output>
+      <button type="button" id="next">下一步</button>
+    </div>
+    <p class="aside">第 2–6 行对每个测试样本重复。这一页的第 5 行是不加权的多数投票；若按距离加权，近的邻居权重大。</p>
+  </div>
+  <script>
+    var z = { x: 5, y: 5 };
+    var points = [
+      { id: "甲", x: 6, y: 5, cls: "A", dText: "1", exact: "1", inK: true, lx: 5.5, ly: 5.45 },
+      { id: "乙", x: 5, y: 7, cls: "B", dText: "2", exact: "2", inK: true, lx: 5.55, ly: 6 },
+      { id: "丙", x: 7, y: 7, cls: "A", dText: "2.83", exact: "√8 ≈ 2.83", inK: true, lx: 6.35, ly: 6.45 },
+      { id: "丁", x: 8, y: 5, cls: "A", dText: "3", exact: "3", inK: true, lx: 6.7, ly: 4.55 },
+      { id: "戊", x: 5, y: 9, cls: "B", dText: "4", exact: "4", inK: true, lx: 4.35, ly: 8.1 },
+      { id: "己", x: 9, y: 8, cls: "B", dText: "5", exact: "5", inK: false, lx: 7.35, ly: 6.85 }
+    ];
+
+    var steps = [
+      {
+        title: "第 1 行 · k = 5，D 与测试点 z",
+        blurb: "6 个训练点已知类别。z = (5, 5) 的类标号还要由近邻投票决定。",
+        lines: "none",
+        ring: false,
+        predict: false,
+        showDist: false,
+        showDz: false,
+        showVote: false,
+        plane: "训练集 D 和尚未分类的测试点 z。k = 5。"
+      },
+      {
+        title: "第 3 行 · 计算 z 到每个训练点的距离",
+        blurb: "按欧氏距离从近到远是甲、乙、丙、丁、戊、己。",
+        lines: "all",
+        ring: false,
+        predict: false,
+        showDist: true,
+        showDz: false,
+        showVote: false,
+        plane: "每条连线标出 d(z, x)。丙的距离是 √8 ≈ 2.83。"
+      },
+      {
+        title: "第 4 行 · 取最近的 5 个组成 Dz",
+        blurb: "甲到戊进入 Dz。己的距离是 5，留在圈外。",
+        lines: "knn",
+        ring: true,
+        predict: false,
+        showDist: true,
+        showDz: true,
+        showVote: false,
+        plane: "实线连到最近的 5 个训练点。己用虚线，不进入 Dz。"
+      },
+      {
+        title: "第 5 行 · 多数投票，y′ = A",
+        blurb: "Dz 里 A 有 3 票，B 有 2 票，所以把 z 标成 A。",
+        lines: "knn",
+        ring: true,
+        predict: true,
+        showDist: true,
+        showDz: true,
+        showVote: true,
+        plane: "测试点 z 被标成 A。投票不按距离加权。"
+      }
+    ];
+
+    var padL = 48;
+    var padT = 18;
+    var size = 440;
+    var lo = 4;
+    var hi = 10;
+    var span = hi - lo;
+
+    function X(v) { return padL + ((v - lo) / span) * size; }
+    function Y(v) { return padT + ((hi - v) / span) * size; }
+
+    function svgEl(name) {
+      return document.createElementNS("http://www.w3.org/2000/svg", name);
+    }
+
+    function buildPlane() {
+      var grids = document.getElementById("grids");
+      var t;
+      for (t = 4; t <= 10; t += 2) {
+        var v = svgEl("line");
+        v.setAttribute("class", "grid");
+        v.setAttribute("x1", X(t));
+        v.setAttribute("x2", X(t));
+        v.setAttribute("y1", padT);
+        v.setAttribute("y2", padT + size);
+        grids.appendChild(v);
+        var h = svgEl("line");
+        h.setAttribute("class", "grid");
+        h.setAttribute("y1", Y(t));
+        h.setAttribute("y2", Y(t));
+        h.setAttribute("x1", padL);
+        h.setAttribute("x2", padL + size);
+        grids.appendChild(h);
+      }
+      var frame = document.getElementById("frame");
+      frame.setAttribute("x", padL);
+      frame.setAttribute("y", padT);
+      frame.setAttribute("width", size);
+      frame.setAttribute("height", size);
+
+      var ann = document.getElementById("ann");
+      for (t = 4; t <= 10; t += 2) {
+        var xt = svgEl("text");
+        xt.setAttribute("class", "tick");
+        xt.setAttribute("x", X(t));
+        xt.setAttribute("y", padT + size + 18);
+        xt.setAttribute("text-anchor", "middle");
+        xt.textContent = String(t);
+        ann.appendChild(xt);
+        var yt = svgEl("text");
+        yt.setAttribute("class", "tick");
+        yt.setAttribute("x", padL - 8);
+        yt.setAttribute("y", Y(t));
+        yt.setAttribute("text-anchor", "end");
+        yt.setAttribute("dominant-baseline", "middle");
+        yt.textContent = String(t);
+        ann.appendChild(yt);
+      }
+      var xlab = svgEl("text");
+      xlab.setAttribute("class", "axis-name");
+      xlab.setAttribute("text-anchor", "middle");
+      xlab.setAttribute("x", padL + size / 2);
+      xlab.setAttribute("y", padT + size + 38);
+      xlab.textContent = "x1";
+      ann.appendChild(xlab);
+      var ylab = svgEl("text");
+      ylab.setAttribute("class", "axis-name");
+      ylab.setAttribute("text-anchor", "middle");
+      ylab.setAttribute("dominant-baseline", "middle");
+      var ly = padT + size / 2;
+      ylab.setAttribute("x", 16);
+      ylab.setAttribute("y", ly);
+      ylab.setAttribute("transform", "rotate(-90 16 " + ly + ")");
+      ylab.textContent = "x2";
+      ann.appendChild(ylab);
+
+      var zMark = document.getElementById("z-mark");
+      zMark.setAttribute("cx", X(z.x));
+      zMark.setAttribute("cy", Y(z.y));
+      var zLabel = document.getElementById("z-label");
+      zLabel.setAttribute("x", X(z.x) - 16);
+      zLabel.setAttribute("y", Y(z.y) + 20);
+
+      var linkLayer = document.getElementById("links");
+      var pointLayer = document.getElementById("points");
+      var i;
+      for (i = 0; i < points.length; i++) {
+        var p = points[i];
+        var link = svgEl("g");
+        link.setAttribute("id", "link-" + p.id);
+        link.setAttribute("class", "is-off");
+        var line = svgEl("line");
+        line.setAttribute("class", "link");
+        line.setAttribute("x1", X(z.x));
+        line.setAttribute("y1", Y(z.y));
+        line.setAttribute("x2", X(p.x));
+        line.setAttribute("y2", Y(p.y));
+        link.appendChild(line);
+        var lx = X(p.lx);
+        var ly2 = Y(p.ly);
+        var bw = p.dText.length > 2 ? 42 : 22;
+        var bg = svgEl("rect");
+        bg.setAttribute("class", "tag-bg");
+        bg.setAttribute("x", lx - bw / 2);
+        bg.setAttribute("y", ly2 - 12);
+        bg.setAttribute("width", bw);
+        bg.setAttribute("height", 16);
+        bg.setAttribute("rx", 8);
+        link.appendChild(bg);
+        var lab = svgEl("text");
+        lab.setAttribute("class", "d-label");
+        lab.setAttribute("x", lx);
+        lab.setAttribute("y", ly2);
+        lab.setAttribute("text-anchor", "middle");
+        lab.textContent = p.dText;
+        link.appendChild(lab);
+        linkLayer.appendChild(link);
+
+        var node = svgEl("g");
+        node.setAttribute("id", "pt-" + p.id);
+        node.setAttribute("class", "pt " + p.cls);
+        var cx = X(p.x);
+        var cy = Y(p.y);
+        var ring = svgEl("circle");
+        ring.setAttribute("class", "ring is-off");
+        ring.setAttribute("cx", cx);
+        ring.setAttribute("cy", cy);
+        ring.setAttribute("r", 12);
+        node.appendChild(ring);
+        if (p.cls === "A") {
+          var c = svgEl("circle");
+          c.setAttribute("class", "mark");
+          c.setAttribute("cx", cx);
+          c.setAttribute("cy", cy);
+          c.setAttribute("r", 6);
+          node.appendChild(c);
+        } else {
+          var s = svgEl("rect");
+          s.setAttribute("class", "mark");
+          s.setAttribute("x", cx - 5);
+          s.setAttribute("y", cy - 5);
+          s.setAttribute("width", 10);
+          s.setAttribute("height", 10);
+          node.appendChild(s);
+        }
+        var name = svgEl("text");
+        name.setAttribute("class", "tick");
+        name.setAttribute("x", cx + 12);
+        name.setAttribute("y", cy - 10);
+        name.textContent = p.id;
+        node.appendChild(name);
+        pointLayer.appendChild(node);
+      }
+    }
+
+    var title = document.getElementById("title");
+    var blurb = document.getElementById("blurb");
+    var call = document.getElementById("call");
+    var recs = document.getElementById("recs");
+    var votes = document.getElementById("votes");
+    var planeDesc = document.getElementById("plane-desc");
+    var zMark = document.getElementById("z-mark");
+    var zLabel = document.getElementById("z-label");
+    var range = document.getElementById("step");
+    var out = document.getElementById("step-out");
+    var prev = document.getElementById("prev");
+    var next = document.getElementById("next");
+
+    function render(n) {
+      var step = steps[n - 1];
+      title.textContent = step.title;
+      blurb.textContent = step.blurb;
+      planeDesc.textContent = step.plane;
+      call.textContent = step.predict ? "k = 5 · y′ = A" : "k = 5 · z = (5, 5)";
+      out.textContent = n + " / " + steps.length;
+      range.value = String(n);
+      range.setAttribute("aria-valuetext", step.title);
+      prev.disabled = n === 1;
+      next.disabled = n === steps.length;
+      votes.hidden = !step.showVote;
+      zMark.classList.toggle("is-a", step.predict);
+      zLabel.textContent = step.predict ? "A" : "z";
+
+      recs.textContent = "";
+      var i;
+      for (i = 0; i < points.length; i++) {
+        var p = points[i];
+        var li = document.createElement("li");
+        li.className = "rec " + p.cls;
+        var nm = document.createElement("span");
+        nm.className = "nm";
+        nm.textContent = p.id;
+        var tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = p.cls;
+        var at = document.createElement("span");
+        at.className = "at";
+        at.textContent = "(" + p.x + ", " + p.y + ")" + (step.showDist ? " · " + p.exact : "");
+        li.appendChild(nm);
+        li.appendChild(tag);
+        li.appendChild(at);
+        if (step.showDz) {
+          var go = document.createElement("span");
+          go.className = "go";
+          go.textContent = p.inK ? "Dz" : "圈外";
+          li.appendChild(go);
+        }
+        recs.appendChild(li);
+
+        var showLine = step.lines === "all" || (step.lines === "knn" && p.inK);
+        document.getElementById("link-" + p.id).classList.toggle("is-off", !showLine);
+
+        document.getElementById("pt-" + p.id).querySelector(".ring").classList.toggle("is-off", !(step.ring && p.inK));
+      }
+    }
+
+    function go(n) {
+      if (n < 1 || n > steps.length) return;
+      render(n);
+    }
+
+    buildPlane();
+    range.addEventListener("input", function () { go(Number(range.value)); });
+    prev.addEventListener("click", function () { go(Number(range.value) - 1); });
+    next.addEventListener("click", function () { go(Number(range.value) + 1); });
+    render(1);
+  </script>
+</body>
+</html>
