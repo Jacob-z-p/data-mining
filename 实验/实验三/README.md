@@ -1259,3 +1259,184 @@ $$
 3. 这次随机森林测试准确率更低，是因为 Iris 样本少、类别相对容易分开，单棵决策树已经能把测试集分到 42 / 45。随机森林每个结点只随机看部分特征，投票后这次多分错了 2 条，主要是把 `virginica` 分成了 `versicolor`。这不能说明随机森林不如决策树：两个模型训练集都是全对，差别出在这一份 45 条测试集上。一次划分只能说明这一次的结果。
 4. `random_state=0..29` 时，决策树平均测试准确率大约是 **0.9526**，随机森林大约是 **0.9519**，两者非常接近。30 次里随机森林更高 8 次，决策树更高 9 次，相同 13 次。在这份 Iris 数据上，随机森林没有稳定地超过单棵决策树，也没有稳定地落后。比较集成效果时，要同时看固定划分的混淆矩阵和多次划分的平均结果。随机森林的价值主要是用多棵不同的树投票来降低单棵树的过拟合；在样本少、单棵树已经较强的 Iris 上，这个优势不一定每次都表现为更高的测试准确率。
 
+
+
+## 实验步骤九：改变训练集大小，观察分类结果是否变化
+
+> 指导书思考题是：数据集合扩大以后，分类结果会不会发生变化？步骤八已经在固定的 105 条训练集上比较了两个模型。这一步把测试集固定住，只扩大训练集，看决策树、随机森林的结构、测试准确率和具体样本的预测会不会变。
+
+### 这一步在做什么
+
+单棵决策树的划分特征和阈值由训练集决定。随机森林里每棵树的自助样本、结点上的候选特征，以及最后的投票，也都依赖训练集。训练集扩大以后：
+
+1. 决策树的根结点阈值、树深可能改变
+2. 随机森林里各棵树可能改用不同的划分
+3. 测试准确率可能上升，也可能下降
+4. 远离边界的样本往往仍预测成原来的类
+5. 靠近 `versicolor` 和 `virginica` 边界的样本，预测类别可能改变
+
+所以“分类结果会不会变”要分开看：不是每一朵花都会改判，但至少有一部分样本可能改判。
+
+实验设计：
+
+1. 先固定测试集：`test_size=0.3`、`stratify=y`、`random_state=42`，得到 45 条测试样本。后面始终用这 45 条，不再重划。
+2. 剩下 105 条作为训练池。
+3. 从训练池里分层抽取 $$n=30,60,90,105$$ 条，分别训练决策树和随机森林。
+4. 每次都在**同一份** 45 条测试集上预测，记录两个模型的测试准确率。
+5. 再盯住 4 条固定样本，看它们的预测有没有改判：
+   - 第 0 条，真实 `setosa`，特征 `[5.1, 3.5, 1.4, 0.2]`
+   - 第 50 条，真实 `versicolor`，特征 `[7.0, 3.2, 4.7, 1.4]`
+   - 第 70 条，真实 `versicolor`，特征 `[5.9, 3.2, 4.8, 1.8]`，靠近 `virginica`
+   - 第 100 条，真实 `virginica`，特征 `[6.3, 3.3, 6.0, 2.5]`
+
+这 4 条在本次划分里都落在训练池中，不在固定测试集里。它们用来观察“同一朵花在训练集扩大后会不会改判”。测试集上的预测变化另外单独统计。
+
+测试准确率仍是
+
+$$
+\mathrm{Accuracy}_{\text{test}}=\frac{\text{测试集中预测正确的样本数}}{45}
+$$
+
+从训练池再抽样时，继续用 `stratify`，保证三类数量尽量均衡。$$n=30$$ 时三类各 10 条，$$n=60$$ 时各 20 条，$$n=90$$ 时各 30 条，$$n=105$$ 时直接使用整个训练池，三类各 35 条。
+
+### 准备
+
+新建 `code/09_dataset_size.py`，完成这些事：
+
+1. 划分并固定测试集、训练池
+2. 对每个训练集大小 $$n$$：分层抽样，训练决策树和随机森林，打印三类样本数、决策树根结点、两个模型的测试准确率、4 条观察样本的预测
+3. 打印：和上一个更小的 $$n$$ 相比，测试集上有多少条预测发生了变化
+4. 把“训练集大小 vs 测试准确率”画成折线图，保存到 `figures/dataset_size.png`
+
+模型参数与步骤六、七保持一致：决策树和随机森林都设 `random_state=42`，随机森林 `n_estimators=100`。
+
+### 代码
+
+```python
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.datasets import load_iris
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
+
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei"]
+plt.rcParams["axes.unicode_minus"] = False
+
+
+if __name__ == "__main__":
+    data = load_iris()
+    X = data.data
+    y = data.target
+    feature_names = list(data.feature_names)
+    target_names = list(data.target_names)
+
+    X_pool, X_test, y_pool, y_test = train_test_split(
+        X, y, test_size=0.3, random_state=42, stratify=y
+    )
+
+    watch_idx = [0, 50, 70, 100]
+    X_watch = X[watch_idx]
+    y_watch = y[watch_idx]
+    print("观察样本真实类别:", [target_names[c] for c in y_watch])
+
+    sizes = [30, 60, 90, 105]
+    tree_accs = []
+    forest_accs = []
+    prev_tree_pred = None
+    prev_forest_pred = None
+
+    for n in sizes:
+        if n == len(y_pool):
+            X_train, y_train = X_pool, y_pool
+        else:
+            X_train, _, y_train, _ = train_test_split(
+                X_pool, y_pool, train_size=n, random_state=42, stratify=y_pool
+            )
+
+        tree = DecisionTreeClassifier(random_state=42)
+        forest = RandomForestClassifier(n_estimators=100, random_state=42)
+        tree.fit(X_train, y_train)
+        forest.fit(X_train, y_train)
+
+        tree_pred = tree.predict(X_test)
+        forest_pred = forest.predict(X_test)
+        tree_acc = tree.score(X_test, y_test)
+        forest_acc = forest.score(X_test, y_test)
+        tree_accs.append(tree_acc)
+        forest_accs.append(forest_acc)
+
+        root_feature = feature_names[tree.tree_.feature[0]]
+        print(f"\n训练集大小 n={n}")
+        print("各类样本数:", np.bincount(y_train).tolist())
+        print(
+            "决策树根结点:",
+            root_feature,
+            "阈值",
+            round(float(tree.tree_.threshold[0]), 4),
+            "树深",
+            tree.get_depth(),
+        )
+        print("决策树测试准确率:", round(tree_acc, 4))
+        print("随机森林测试准确率:", round(forest_acc, 4))
+        print("决策树观察样本预测:", [target_names[c] for c in tree.predict(X_watch)])
+        print("随机森林观察样本预测:", [target_names[c] for c in forest.predict(X_watch)])
+
+        if prev_tree_pred is not None:
+            print("与上一档相比，决策树测试集预测改变条数:", int((tree_pred != prev_tree_pred).sum()))
+            print("与上一档相比，随机森林测试集预测改变条数:", int((forest_pred != prev_forest_pred).sum()))
+        prev_tree_pred = tree_pred
+        prev_forest_pred = forest_pred
+
+    fig_dir = Path(__file__).resolve().parent.parent / "figures"
+    fig_dir.mkdir(exist_ok=True)
+    plt.figure(figsize=(6, 4))
+    plt.plot(sizes, tree_accs, marker="o", label="决策树")
+    plt.plot(sizes, forest_accs, marker="s", label="随机森林")
+    plt.xlabel("训练集大小")
+    plt.ylabel("测试集准确率")
+    plt.title("训练集扩大后，测试集准确率的变化")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(fig_dir / "dataset_size.png", dpi=150)
+    plt.close()
+```
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\09_dataset_size.py
+```
+
+运行后应生成 `实验三/figures/dataset_size.png`。
+
+### 核对
+
+在上述固定划分下，本次结果是：
+
+- 四档训练集三类数量均衡
+- 4 条观察样本在四档里都被两个模型预测正确，没有改判
+- $$n=30$$ 时，决策树根结点按花瓣长度划分，阈值约 `2.75`，树深 3；测试准确率两个模型都是 **39 / 45 ≈ 0.8667**
+- $$n=60$$ 时，决策树根结点阈值回到约 `2.45`，树深 4；决策树测试准确率 **40 / 45 ≈ 0.8889**，随机森林 **41 / 45 ≈ 0.9111**。与上一档相比，决策树有 1 条测试预测改变，随机森林有 2 条改变
+- $$n=90$$ 时，决策树树深变成 6；两个模型测试准确率都是 **40 / 45 ≈ 0.8889**。决策树有 4 条测试预测改变，随机森林有 1 条改变
+- $$n=105$$ 时，决策树树深 5；决策树测试准确率 **42 / 45 ≈ 0.9333**，随机森林仍是 **40 / 45 ≈ 0.8889**。决策树有 4 条测试预测改变，随机森林这 45 条预测没有再变
+
+具体改判都发生在 `versicolor` 和 `virginica` 之间。例如测试集第 4 条真实是 `virginica`，特征 `[6.1, 3.0, 4.9, 1.8]`：$$n=30$$ 时两个模型都预测成 `versicolor`，$$n=60$$ 时都改判为 `virginica`；决策树在 $$n=90$$ 时又改回 `versicolor`，$$n=105$$ 时再次改判为 `virginica`。
+
+### 需要回答的问题
+
+1. 训练集从 30 扩大到 105 以后，决策树的根结点、树深、测试准确率有没有变化？
+2. 4 条观察样本的预测有没有改变？测试集上有没有样本改判？请各举一个例子。
+3. 随机森林在训练集扩大后，测试准确率和测试预测有没有变化？
+4. 数据集合扩大以后，分类结果会不会发生变化？请结合本次实验回答。
+
+### 答案
+
+1. 有变化。$$n=30$$ 时，决策树根结点按花瓣长度划分，阈值约 `2.75`，树深 3，测试准确率 **39 / 45 ≈ 0.8667**。$$n=60$$ 时，根结点阈值变成约 `2.45`，树深 4，测试准确率升到 **40 / 45 ≈ 0.8889**。$$n=90$$ 时树深变成 6，测试准确率仍是 `0.8889`。$$n=105$$ 时树深 5，测试准确率升到 **42 / 45 ≈ 0.9333**。训练集扩大后，用来选特征和阈值的样本变了，树的结构和测试结果都会跟着变。
+2. 4 条观察样本没有改判。第 0、50、70、100 条在四档训练集上，都被决策树和随机森林预测成原来的真实类别。测试集上有样本改判。例如测试集第 4 条真实是 `virginica`，花瓣长度 `4.9`、花瓣宽度 `1.8`，落在两类交界附近：$$n=30$$ 时被预测成 `versicolor`，$$n=60$$ 时改判为 `virginica`。远离边界的样本，正确类通常更明确，训练集增加后仍保持原来的预测。
+3. 有变化，但不是每一档都变。随机森林测试准确率依次是 **0.8667、0.9111、0.8889、0.8889**。从 30 扩大到 60 时，测试集有 2 条预测改变；从 60 扩大到 90 时，有 1 条改变；从 90 扩大到 105 时，这 45 条预测没有再变。$$n=60$$ 时随机森林测试准确率最高，继续扩大训练集后这次没有继续升高。
+4. 会发生变化，但不是每一条样本都会改判。本次先固定 45 条测试集，再把训练集从 30 扩大到 105。决策树的根结点阈值、树深和测试准确率都变了，测试集上多次出现改判；随机森林的测试准确率和部分测试预测也变了。4 条观察样本始终预测正确。原因是决策树和随机森林都从训练集学习划分，数据集合扩大以后，候选样本和边界位置会变。靠近 `versicolor` 与 `virginica` 边界的样本更容易改判，远离边界的样本往往仍预测成原来的类。所以数据集合扩大以后，分类结果可能发生变化。
+
