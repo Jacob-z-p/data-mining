@@ -1006,3 +1006,256 @@ python .\07_random_forest.py
 3. 训练集准确率是 **105 / 105 = 1.0000**，测试集准确率是 **40 / 45 ≈ 0.8889**，袋外分数大约是 **0.9524**。袋外分数用的是每棵树自助抽样时没有抽中的训练样本；测试集准确率用的是划分时留出、训练全过程都没看过的 45 条。本次袋外分数高于测试集准确率，报告时要分开写。
 4. 相同点是：花瓣长度和花瓣宽度仍然最重要，花萼宽度仍然最低。不同点是：单棵决策树的重要性大约是花萼长度 `0.0000`、花萼宽度 `0.0286`、花瓣长度 `0.5412`、花瓣宽度 `0.4303`，这棵树没有用到花萼长度；随机森林的重要性大约是 `0.1206`、`0.0243`、`0.4002`、`0.4549`，花萼长度也分到了一部分重要性。因为每个结点只随机看部分特征，花萼长度也有机会参与划分。随机森林里花瓣宽度的重要性略高于花瓣长度，单棵树则是花瓣长度更高。
 
+
+
+## 实验步骤八：比较随机森林和单棵决策树
+
+> 步骤六、七已经分别得到单棵决策树和随机森林的准确率。实验目的要求把随机森林和基础分类的效果进行比较。这一步把两个模型放在**同一份**训练集和测试集上，比较准确率、训练集与测试集差距、混淆矩阵，以及每一类的精确率、召回率和 $$F_1$$。Iris 样本少，一次划分的高低还不够，所以再换多组 `random_state`，看平均测试准确率。
+
+### 这一步在做什么
+
+两个模型必须使用同一划分：`test_size=0.3`、`stratify=y`、`random_state=42`。训练集都是 105 条，测试集都是 45 条。这样比较的是模型本身，不是两份不同的测试样本。
+
+准确率是
+
+$$
+\mathrm{Accuracy}=\frac{\text{预测正确的样本数}}{\text{样本数}}
+$$
+
+训练集准确率和测试集准确率的差距可以写成
+
+$$
+\Delta=\mathrm{Accuracy}_{\text{train}}-\mathrm{Accuracy}_{\text{test}}
+$$
+
+$$\Delta$$ 越大，说明模型在训练样本上的表现比在未见样本上高出越多。
+
+准确率只说明总共对了多少条。混淆矩阵 $$C$$ 的第 $$i$$ 行、第 $$j$$ 列，表示真实类别是 $$i$$、却被预测成 $$j$$ 的样本数：
+
+$$
+C_{ij}=\#\{n \mid y_n=i,\ \hat{y}_n=j\}
+$$
+
+对角线上是分对的样本，对角线外是分错的样本。对类别 $$c$$：
+
+- $$TP_c$$：真实是 $$c$$，也预测成 $$c$$
+- $$FP_c$$：真实不是 $$c$$，却预测成 $$c$$
+- $$FN_c$$：真实是 $$c$$，却预测成别的类
+
+精确率、召回率和 $$F_1$$：
+
+$$
+\mathrm{Precision}_c=\frac{TP_c}{TP_c+FP_c}
+$$
+
+$$
+\mathrm{Recall}_c=\frac{TP_c}{TP_c+FN_c}
+$$
+
+$$
+F_1=\frac{2\cdot\mathrm{Precision}_c\cdot\mathrm{Recall}_c}{\mathrm{Precision}_c+\mathrm{Recall}_c}
+$$
+
+随机森林的设计目标是降低单棵树的过拟合。Iris 只有 150 条，类别也比较容易分开，一次划分里随机森林不一定更高。所以本步先比较固定划分，再让 `random_state` 从 0 变到 29，每次重新分层划分、重新训练，记录 30 次测试准确率的平均值。
+
+### 准备
+
+在 `实验三` 下建立 `figures` 目录。新建 `code/08_compare_models.py`，完成这些事：
+
+1. 按步骤四的参数划分数据，分别训练步骤六的决策树和步骤七的随机森林
+2. 打印两个模型的训练集准确率、测试集准确率和差距 $$\Delta$$
+3. 打印测试集混淆矩阵和 `classification_report`
+4. 找出：两个模型都分错的样本、只有决策树分错的样本、只有随机森林分错的样本
+5. 把两张混淆矩阵图画出来，保存到 `figures`
+6. 让划分用的 `random_state` 取 `0` 到 `29`，每次重新训练两个模型，打印 30 次测试准确率的平均值，以及随机森林更高、决策树更高、两者相同各出现多少次
+
+模型自己的 `random_state` 仍固定为 42。变化的是数据划分。
+
+### 代码
+
+```python
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.datasets import load_iris
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import ConfusionMatrixDisplay, classification_report, confusion_matrix
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
+
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei"]
+plt.rcParams["axes.unicode_minus"] = False
+
+
+def train_models(X_train, y_train):
+    tree = DecisionTreeClassifier(random_state=42)
+    forest = RandomForestClassifier(n_estimators=100, random_state=42)
+    tree.fit(X_train, y_train)
+    forest.fit(X_train, y_train)
+    return tree, forest
+
+
+def show_result(title, y_true, y_pred, target_names, save_path):
+    print(f"\n{title}")
+    print("混淆矩阵（行=真实类别，列=预测类别）：")
+    print(confusion_matrix(y_true, y_pred))
+    print(classification_report(y_true, y_pred, target_names=target_names, digits=4))
+
+    disp = ConfusionMatrixDisplay.from_predictions(
+        y_true, y_pred, display_labels=target_names
+    )
+    disp.plot(cmap="Blues")
+    plt.title(title)
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=150)
+    plt.close()
+
+
+if __name__ == "__main__":
+    data = load_iris()
+    X = data.data
+    y = data.target
+    target_names = list(data.target_names)
+    fig_dir = Path(__file__).resolve().parent.parent / "figures"
+    fig_dir.mkdir(exist_ok=True)
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.3, random_state=42, stratify=y
+    )
+    tree, forest = train_models(X_train, y_train)
+    y_tree = tree.predict(X_test)
+    y_forest = forest.predict(X_test)
+
+    tree_train = tree.score(X_train, y_train)
+    tree_test = tree.score(X_test, y_test)
+    forest_train = forest.score(X_train, y_train)
+    forest_test = forest.score(X_test, y_test)
+
+    print("决策树训练集准确率:", round(tree_train, 4), "测试集准确率:", round(tree_test, 4))
+    print("决策树差距 Δ:", round(tree_train - tree_test, 4))
+    print("随机森林训练集准确率:", round(forest_train, 4), "测试集准确率:", round(forest_test, 4))
+    print("随机森林差距 Δ:", round(forest_train - forest_test, 4))
+
+    show_result(
+        "测试集：单棵决策树",
+        y_test,
+        y_tree,
+        target_names,
+        fig_dir / "confusion_tree.png",
+    )
+    show_result(
+        "测试集：随机森林",
+        y_test,
+        y_forest,
+        target_names,
+        fig_dir / "confusion_forest.png",
+    )
+
+    print("两个模型预测是否完全一致:", np.array_equal(y_tree, y_forest))
+    print("两个模型都分错的测试序号:", np.where((y_tree != y_test) & (y_forest != y_test))[0].tolist())
+    print("只有决策树分错的测试序号:", np.where((y_tree != y_test) & (y_forest == y_test))[0].tolist())
+    print("只有随机森林分错的测试序号:", np.where((y_tree == y_test) & (y_forest != y_test))[0].tolist())
+
+    tree_scores = []
+    forest_scores = []
+    forest_better = tree_better = tie = 0
+    for split_state in range(30):
+        X_tr, X_te, y_tr, y_te = train_test_split(
+            X, y, test_size=0.3, random_state=split_state, stratify=y
+        )
+        tree_i, forest_i = train_models(X_tr, y_tr)
+        tree_score = tree_i.score(X_te, y_te)
+        forest_score = forest_i.score(X_te, y_te)
+        tree_scores.append(tree_score)
+        forest_scores.append(forest_score)
+        if forest_score > tree_score:
+            forest_better += 1
+        elif tree_score > forest_score:
+            tree_better += 1
+        else:
+            tie += 1
+
+    print("\nrandom_state=0..29 的平均测试准确率:")
+    print("决策树:", round(float(np.mean(tree_scores)), 4))
+    print("随机森林:", round(float(np.mean(forest_scores)), 4))
+    print("随机森林更高的次数:", forest_better)
+    print("决策树更高的次数:", tree_better)
+    print("两者相同的次数:", tie)
+```
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\08_compare_models.py
+```
+
+运行后应生成：
+
+- `实验三/figures/confusion_tree.png`
+- `实验三/figures/confusion_forest.png`
+
+### 核对
+
+固定划分 `random_state=42` 时：
+
+- 决策树训练集准确率 `1.0000`，测试集准确率 `0.9333`，差距 $$\Delta=0.0667$$
+- 随机森林训练集准确率 `1.0000`，测试集准确率 `0.8889`，差距 $$\Delta=0.1111$$
+- 决策树测试集混淆矩阵是
+
+```text
+[[15  0  0]
+ [ 0 12  3]
+ [ 0  0 15]]
+```
+
+- 随机森林测试集混淆矩阵是
+
+```text
+[[15  0  0]
+ [ 0 14  1]
+ [ 0  4 11]]
+```
+
+- `setosa` 在两个模型上都是 15 条全对
+- 决策树把 3 条 `versicolor` 分成了 `virginica`；随机森林把 1 条 `versicolor` 分成了 `virginica`，又把 4 条 `virginica` 分成了 `versicolor`
+- 两个模型都分错的是测试集第 39 条；只有决策树分错的是第 3、32 条；只有随机森林分错的是第 2、24、30、42 条
+
+`random_state=0..29` 时，决策树平均测试准确率大约是 **0.9526**，随机森林大约是 **0.9519**。30 次里，随机森林更高 8 次，决策树更高 9 次，两者相同 13 次。
+
+### 需要回答的问题
+
+1. 在 `random_state=42` 这份划分上，哪个模型的测试准确率更高？两个模型的训练集准确率分别是多少？
+2. 两个模型的测试集混淆矩阵分别是什么？错误主要发生在哪两类之间？
+3. 为什么这次随机森林的测试准确率没有高于单棵决策树？这能否说明随机森林不如决策树？
+4. 比较 `random_state=0..29` 的平均测试准确率后，可以得到什么结论？
+
+### 答案
+
+1. 这份划分上，单棵决策树的测试准确率更高：决策树是 **42 / 45 ≈ 0.9333**，随机森林是 **40 / 45 ≈ 0.8889**。两个模型的训练集准确率都是 **105 / 105 = 1.0000**。决策树的差距 $$\Delta=0.0667$$，随机森林的差距 $$\Delta=0.1111$$。
+2. 决策树的混淆矩阵是
+
+$$
+\begin{bmatrix}
+15 & 0 & 0 \\
+0 & 12 & 3 \\
+0 & 0 & 15
+\end{bmatrix}
+$$
+
+随机森林的混淆矩阵是
+
+$$
+\begin{bmatrix}
+15 & 0 & 0 \\
+0 & 14 & 1 \\
+0 & 4 & 11
+\end{bmatrix}
+$$
+
+行、列顺序都是 `setosa`、`versicolor`、`virginica`。两个模型都把 `setosa` 的 15 条全部分对，错误都发生在 `versicolor` 和 `virginica` 之间。决策树的 `versicolor` 召回率是 `0.8000`，随机森林的 `virginica` 召回率是 `0.7333`。
+
+3. 这次随机森林测试准确率更低，是因为 Iris 样本少、类别相对容易分开，单棵决策树已经能把测试集分到 42 / 45。随机森林每个结点只随机看部分特征，投票后这次多分错了 2 条，主要是把 `virginica` 分成了 `versicolor`。这不能说明随机森林不如决策树：两个模型训练集都是全对，差别出在这一份 45 条测试集上。一次划分只能说明这一次的结果。
+4. `random_state=0..29` 时，决策树平均测试准确率大约是 **0.9526**，随机森林大约是 **0.9519**，两者非常接近。30 次里随机森林更高 8 次，决策树更高 9 次，相同 13 次。在这份 Iris 数据上，随机森林没有稳定地超过单棵决策树，也没有稳定地落后。比较集成效果时，要同时看固定划分的混淆矩阵和多次划分的平均结果。随机森林的价值主要是用多棵不同的树投票来降低单棵树的过拟合；在样本少、单棵树已经较强的 Iris 上，这个优势不一定每次都表现为更高的测试准确率。
+
