@@ -682,3 +682,157 @@ python .\05_feature_transform.py
 3. `MinMaxScaler` 的最小值、最大值只来自训练集。测试集里如果出现比训练集更小或更大的值，变换后就会落到 $$[0,1]$$ 之外。本次测试集花瓣长度最小值大约是 `-0.0172`，就是这种情况。
 4. 决策树和随机森林每次只在一个特征上按阈值划分。标准化、归一化都是严格递增变换，样本在该特征上的大小顺序保持不变，候选划分也对应。因此这两类模型通常不必先标准化。本实验后面建模使用原始特征，单位仍是厘米，划分阈值更好解释。本步仍然完成了标准化和归一化，并检查了变换前后的预测。本次随机森林在三种特征上的测试预测一致；决策树在标准化后有 1 条测试预测不同，属于数值计算上的差别。
 
+
+
+## 实验步骤六：训练单棵决策树，作为基础分类器
+
+> 指导书第六步是建立模型及性能测试。实验目的要求把随机森林和基础分类的效果进行比较。随机森林由许多决策树组成，因此本步先训练**一棵**决策树，作为基础分类器。后面一步再训练随机森林，再比较两者。训练只用步骤四划出的 105 条训练集，特征使用步骤五决定保留的原始特征。
+
+### 这一步在做什么
+
+决策树从根结点开始，每次选一个特征和一个阈值，把当前样本分成左右两组，再对子结点重复这个过程。sklearn 的 `DecisionTreeClassifier` 默认用基尼系数衡量结点纯度：
+
+$$
+Gini(t)=1-\sum_{i=0}^{C-1}[p(i\mid t)]^2
+$$
+
+其中 $$C=3$$，$$p(i\mid t)$$ 是结点 $$t$$ 中第 $$i$$ 类样本所占比例。结点越纯，$$Gini(t)$$ 越小。三类完全均匀时，
+
+$$
+Gini(t)=1-3\times\left(\frac{1}{3}\right)^2=\frac{2}{3}\approx 0.6667
+$$
+
+一次划分后的加权基尼是
+
+$$
+Gini_{\text{split}}=\sum_{j}\frac{n_j}{n}Gini(t_j)
+$$
+
+基尼下降越多，这次划分越好。实验一用过信息增益，这里改用基尼，是因为 sklearn 决策树和随机森林默认都按基尼选划分，后面比较时口径一致。
+
+训练完成后，对一条样本从根走到叶，叶结点上的多数类就是预测结果。准确率是
+
+$$
+\mathrm{Accuracy}=\frac{\text{预测正确的样本数}}{\text{样本数}}
+$$
+
+要分别报告训练集准确率和测试集准确率。单棵决策树可以把训练集分得很细，训练集准确率常常接近 1，测试集准确率通常更低。这个差距说明模型可能对训练数据过拟合。随机森林要解决的，就是这种单棵树容易过拟合的问题。
+
+`feature_importances_` 表示每个特征在这棵树上带来的基尼下降，总和为 1。它可以和步骤二的 F 值、互信息排序对照。
+
+### 准备
+
+新建 `code/06_decision_tree.py`，完成这些事：
+
+1. 按步骤四的参数划分数据：`test_size=0.3`、`stratify=y`、`random_state=42`
+2. 创建 `DecisionTreeClassifier(random_state=42)`，只在训练集上 `fit`
+3. 打印根结点划分特征、阈值和基尼
+4. 用 `export_text` 打印整棵树
+5. 打印树深、叶结点数、4 个特征的重要性
+6. 分别打印训练集、测试集准确率和正确条数
+7. 打印测试集中预测错误的样本：序号、真实类别、预测类别、4 个特征
+
+固定 `random_state=42`，后面和随机森林比较时继续用同一划分、同一随机种子。
+
+### 代码
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier, export_text
+import numpy as np
+
+data = load_iris()
+X = data.data
+y = data.target
+feature_names = list(data.feature_names)
+target_names = list(data.target_names)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=42, stratify=y
+)
+
+clf = DecisionTreeClassifier(random_state=42)
+clf.fit(X_train, y_train)
+
+root_feature = feature_names[clf.tree_.feature[0]]
+print("根结点划分特征:", root_feature)
+print("根结点划分阈值:", round(float(clf.tree_.threshold[0]), 4))
+print("根结点基尼:", round(float(clf.tree_.impurity[0]), 4))
+print("树深:", clf.get_depth())
+print("叶结点数:", clf.get_n_leaves())
+
+print("\n决策树结构：")
+print(export_text(clf, feature_names=feature_names))
+
+print("特征重要性：")
+for name, importance in zip(feature_names, clf.feature_importances_):
+    print(f"  {name}: {importance:.4f}")
+
+print("\n训练集准确率:", round(clf.score(X_train, y_train), 4))
+print("训练集正确条数:", int((clf.predict(X_train) == y_train).sum()), "/", len(y_train))
+print("测试集准确率:", round(clf.score(X_test, y_test), 4))
+print("测试集正确条数:", int((clf.predict(X_test) == y_test).sum()), "/", len(y_test))
+
+print("\n测试集错分样本：")
+y_test_pred = clf.predict(X_test)
+for i, (true_label, pred_label) in enumerate(zip(y_test, y_test_pred)):
+    if true_label != pred_label:
+        print(
+            i,
+            "真实:", target_names[true_label],
+            "预测:", target_names[pred_label],
+            "特征:", X_test[i].tolist(),
+        )
+
+print("\n测试集第 1 条真实类别:", target_names[y_test[0]])
+print("测试集第 1 条预测类别:", target_names[clf.predict(X_test[:1])[0]])
+print("测试集第 1 条各类概率:", np.round(clf.predict_proba(X_test[:1])[0], 4))
+```
+
+`export_text` 里的 `class: 0/1/2` 分别对应 `setosa`、`versicolor`、`virginica`。
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\06_decision_tree.py
+```
+
+### 核对
+
+在本次划分和 `random_state=42` 下：
+
+- 根结点按 `petal length (cm)` 划分，阈值约 `2.45`，基尼约 `0.6667`
+- 树深是 **5**，叶结点是 **8** 个
+- 特征重要性大约是：花萼长度 `0.0000`，花萼宽度 `0.0286`，花瓣长度 `0.5412`，花瓣宽度 `0.4303`
+- 训练集准确率是 **105 / 105 = 1.0000**
+- 测试集准确率是 **42 / 45 ≈ 0.9333**
+- 测试集错分 **3** 条，都是真实 `versicolor`、被预测成 `virginica`：测试集第 3、32、39 条
+- 测试集第 1 条真实类别是 `virginica`，预测也是 `virginica`，概率接近 `[0, 0, 1]`
+
+花瓣长度小于等于 `2.45` 的训练样本会直接进入 `setosa` 叶结点。这和实验一里用信息增益找到的根划分一致。
+
+### 需要回答的问题
+
+1. 这棵决策树的根结点用哪个特征、什么阈值划分？根结点基尼为什么大约是 `0.6667`？
+2. 训练集准确率和测试集准确率分别是多少？两者为什么不同？
+3. 4 个特征的重要性从高到低怎样排序？这和步骤二的结论有什么关系？
+4. 为什么本实验把单棵决策树当作基础分类器，而后面还要再训练随机森林？
+
+### 答案
+
+1. 根结点按 `petal length (cm)` 划分，阈值约 `2.45`。训练集三类各 35 条，比例都是 $$1/3$$，所以
+
+$$
+Gini(\text{root})=1-3\times\left(\frac{1}{3}\right)^2=\frac{2}{3}\approx 0.6667
+$$
+
+花瓣长度小于等于 `2.45` 的训练样本被分到 `setosa`，这一侧已经很纯。
+
+2. 训练集准确率是 **105 / 105 = 1.0000**，测试集准确率是 **42 / 45 ≈ 0.9333**。训练集准确率看的是参加过训练的 105 条，这棵树把它们全部拟合了。测试集是训练时没见过的 45 条，其中 3 条真实 `versicolor` 被预测成 `virginica`。训练集全对、测试集还有错分，说明单棵决策树对训练数据拟合得很充分，对未见样本的表现会差一些。
+
+3. 重要性从高到低是：`petal length (cm)` 约 `0.5412`，`petal width (cm)` 约 `0.4303`，`sepal width (cm)` 约 `0.0286`，`sepal length (cm)` 为 `0.0000`。花瓣两个特征贡献了绝大部分基尼下降，这和步骤二里花瓣长度、花瓣宽度得分最高的结论一致。这棵树没有用到花萼长度。
+
+4. 随机森林是许多决策树的集合，比较集成效果时，基础分类器应选用同类型的单棵决策树。本步先得到单棵树的训练集、测试集准确率。单棵树训练集全对、测试集还有错分，后面用随机森林对照，看集成以后测试效果和过拟合情况有没有变化。
+
