@@ -71,3 +71,145 @@ $$
 
 4. 标签 `species` 中：`0` 对应 `setosa`，`1` 对应 `versicolor`，`2` 对应 `virginica`。
 5. 四个特征和标签列的缺失值个数都是 **0**。这份数据已经完整，后面清洗时主要检查有没有重复样本、异常值和类别是否均衡，不必做缺失值填补。
+
+
+
+## 实验步骤二：特征选择
+
+> 指导书第二步是**特征选择**。步骤一已经确认 Iris 有 4 个连续特征。这一步要判断：这 4 个特征对分类的贡献是否一样大，哪些更值得保留。后面训练决策树和随机森林时，还会再看到模型自己给出的特征重要性，可以和这一步的排序对照。
+
+### 这一步在做什么
+
+特征选择是从原有属性里挑出一个子集，去掉对分类帮助不大的特征。教材里常见三类方法：
+
+- **过滤方法**：先按特征和类别的相关程度打分，再决定留哪些。打分不依赖后面用哪一个分类器。
+- **包装方法**：把分类器当作黑盒，用分类效果来评价特征子集。
+- **嵌入方法**：特征选择发生在训练过程中。决策树每次选当前最好的划分特征，随机森林还会在结点上随机抽取候选特征，都属于这一类。
+
+本步先用过滤方法给 4 个特征排序。后面建立模型时，决策树和随机森林还会再做一次嵌入式选择。
+
+Iris 只有 4 个特征，维度不高。本步的目的是看清哪些特征更能区分三类花，并得到一个排序。主实验后面比较随机森林和单棵决策树时，仍使用全部 4 个特征，避免过早丢掉花萼信息。`SelectKBest` 选出的 2 个最强特征，留给后面解释结果时对照。
+
+严格评估时，特征选择应只在训练集上拟合，避免测试集信息提前进入选择过程。本步是在观察数据、给特征排序，先在全部 150 条上计算。后面划分训练集和测试集之后，如果还要按分数筛特征，再改成只看训练集。
+
+### 三种打分
+
+**1. 各类均值。** 如果某个特征在三类上的均值差得很开，它就更有区分能力。例如花瓣长度：
+$$
+\bar{x}_{c}=\frac{1}{n_c}\sum_{x \in D_c} x
+$$
+
+**2. 方差分析 F 值。** `f_classif` 比较类间差异和类内差异。特征 $$j$$ 的 F 值越大，说明不同类别在这个特征上分得越开：
+$$
+F_j=\frac{\sum_{c=1}^{C} n_c(\bar{x}_{c,j}-\bar{x}_j)^2/(C-1)}{\sum_{c=1}^{C}\sum_{x \in D_c}(x_j-\bar{x}_{c,j})^2/(N-C)}
+$$
+
+其中 $$C=3$$，$$N=150$$，$$n_c=50$$。
+
+**3. 互信息。** 互信息衡量特征和类别之间的统计依赖，线性和非线性关系都能反映：
+$$
+I(X_j;Y)=\sum_{x}\sum_{y}p(x,y)\log\frac{p(x,y)}{p(x)p(y)}
+$$
+
+`mutual_info_classif` 对连续特征会做近邻估计，结果受随机性影响。计算时固定 `random_state=42`，方便核对。
+
+另外可以看特征之间的 Pearson 相关系数：
+
+$$
+r_{jk}=\frac{\sum_{i=1}^{N}(x_{ij}-\bar{x}_j)(x_{ik}-\bar{x}_k)}{\sqrt{\sum_{i=1}^{N}(x_{ij}-\bar{x}_j)^2}\sqrt{\sum_{i=1}^{N}(x_{ik}-\bar{x}_k)^2}}
+$$
+
+如果两个特征高度相关，它们携带的信息有重叠。随机森林每次只随机看一部分特征，这种重叠不一定有害；单棵决策树则可能在相关特征之间换来换去。
+
+### 准备
+
+新建 `code/02_feature_selection.py`，完成这些事：
+
+1. 读入 Iris，做成和第一步一样的 `df`
+2. 按类别打印 4 个特征的均值
+3. 打印 4 个特征之间的相关系数
+4. 用 `f_classif` 和 `mutual_info_classif` 给 4 个特征打分
+5. 用 `SelectKBest(f_classif, k=2)` 选出得分最高的 2 个特征
+
+### 代码
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.feature_selection import SelectKBest, f_classif, mutual_info_classif
+import pandas as pd
+
+data = load_iris()
+feature_names = list(data.feature_names)
+
+df = pd.DataFrame(data=data.data, columns=feature_names)
+df["species"] = data.target
+df["species_name"] = df["species"].map(
+    {i: name for i, name in enumerate(data.target_names)}
+)
+
+print("各类别下各特征的均值：")
+print(df.groupby("species_name")[feature_names].mean())
+
+print("\n四个特征之间的相关系数：")
+print(df[feature_names].corr())
+
+X = data.data
+y = data.target
+
+f_scores, p_values = f_classif(X, y)
+print("\n方差分析 F 值：")
+for name, score, p_value in zip(feature_names, f_scores, p_values):
+    print(f"  {name}: F={score:.4f}, p={p_value:.6e}")
+
+mi_scores = mutual_info_classif(X, y, random_state=42)
+print("\n互信息：")
+for name, score in zip(feature_names, mi_scores):
+    print(f"  {name}: MI={score:.4f}")
+
+selector = SelectKBest(score_func=f_classif, k=2)
+selector.fit(X, y)
+selected = [
+    name for name, keep in zip(feature_names, selector.get_support()) if keep
+]
+print("\nSelectKBest 选出的 2 个特征：", selected)
+```
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\02_feature_selection.py
+```
+
+### 核对
+
+各类均值应接近：
+
+- `setosa`：花瓣长度约 `1.462`，花瓣宽度约 `0.246`
+- `versicolor`：花瓣长度约 `4.260`，花瓣宽度约 `1.326`
+- `virginica`：花瓣长度约 `5.552`，花瓣宽度约 `2.026`
+
+花萼宽度三类均值比较接近，大约在 `2.77` 到 `3.43` 之间。
+
+F 值从大到小应是：花瓣长度、花瓣宽度、花萼长度、花萼宽度。花瓣长度的 F 值大约是 `1180`，花萼宽度大约是 `49`。
+
+互信息在 `random_state=42` 时应接近：花瓣长度 `0.99`，花瓣宽度 `0.99`，花萼长度 `0.51`，花萼宽度 `0.30`。
+
+`SelectKBest(..., k=2)` 应选出 `petal length (cm)` 和 `petal width (cm)`。
+
+花瓣长度和花瓣宽度的相关系数应接近 `0.96`，说明这两个最强特征彼此也很相关。
+
+### 需要回答的问题
+
+1. 按 F 值和互信息，4 个特征从强到弱应怎样排序？
+2. 为什么花瓣长度、花瓣宽度比花萼长度、花萼宽度更能区分三类花？请结合各类均值说明。
+3. `SelectKBest` 选出了哪两个特征？后面比较随机森林和决策树时，为什么仍建议先用全部 4 个特征？
+4. 过滤方法和嵌入方法有什么不同？决策树、随机森林属于哪一类？
+
+### 答案
+
+1. 两种打分的排序相同：`petal length (cm)`、`petal width (cm)`、`sepal length (cm)`、`sepal width (cm)`。F 值大约是 `1180.16`、`960.01`、`119.26`、`49.16`。`random_state=42` 时，互信息大约是 `0.9926`、`0.9856`、`0.5114`、`0.2994`。
+2. 花瓣两个特征在三类上的均值差得更开。花瓣长度均值大约是 `1.462`、`4.260`、`5.552`，花瓣宽度大约是 `0.246`、`1.326`、`2.026`。花萼宽度三类均值大约是 `3.428`、`2.770`、`2.974`，重叠更多。类间差得开、类内又相对集中，F 值和互信息就会更高。
+3. 选出的是 `petal length (cm)` 和 `petal width (cm)`。Iris 只有 4 个特征，丢掉花萼后维度已经很低，但花萼长度的 F 值仍明显高于花萼宽度，对分类还有贡献。本实验的重点是比较随机森林和单棵决策树，主实验先保留全部 4 个特征，更稳妥。选出的两个花瓣特征用来解释：为什么后面模型也会更依赖花瓣。
+4. 过滤方法在训练分类器之前，只根据特征和类别的关系打分，本步的 F 值和互信息属于这一类。嵌入方法把特征选择放进训练过程。决策树每次挑选当前最优划分特征，随机森林还在结点上随机抽取候选特征，都属于嵌入方法。
+
