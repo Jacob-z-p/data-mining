@@ -512,3 +512,173 @@ python .\04_train_test_split.py
 3. `stratify=y` 按类别分层抽样，让训练集和测试集都保持三类大约各占 $$1/3$$。如果不分层，只设 `test_size=0.3` 和 `random_state=42`，本次训练集三类变成 **31、37、37**，测试集三类变成 **19、13、13**。测试集里 `setosa` 偏多，另外两类偏少，后面比较准确率时会受类别比例影响。
 4. 固定 `random_state=42` 后，每次运行得到同一份训练集和测试集，后面决策树、随机森林的结果才能互相比较，也才能和实验二的划分对照。训练时只能 `fit` 训练集。测试集要留到 `predict` 和评估时再用，不能拿去训练。
 
+
+
+## 实验步骤五：特征转换
+
+> 指导书第五步是特征转换。步骤四已经把数据分成 105 条训练集和 45 条测试集。这一步把连续特征变换到新的尺度上，并判断后面的决策树、随机森林要不要使用变换后的特征。教材把标准化、归一化归入变量变换：它会改变数据的数值，但不一定改变样本在每个特征上的大小顺序。
+
+### 这一步在做什么
+
+Iris 的 4 个特征单位都是厘米，但取值范围不同。花瓣宽度大约在 `0.1` 到 `2.5` 之间，花瓣长度大约在 `1.0` 到 `6.9` 之间。有些分类方法按距离或梯度计算，尺度大的特征会占更大比重，这时通常要先做**特征转换**。
+
+本步做两种常见变换。均值、标准差、最小值、最大值都只从**训练集**估计，再把同一套参数用到测试集上。如果把测试集也拿去 `fit`，测试信息就会提前进入转换过程。
+
+**1. 标准化。** `StandardScaler` 把每个特征变成均值接近 0、标准差接近 1：
+
+$$
+z=\frac{x-\mu_{\text{train}}}{\sigma_{\text{train}}}
+$$
+
+这里的 $$\sigma_{\text{train}}$$ 分母是训练集样本数 $$n$$。pandas 的 `std()` 默认分母是 $$n-1$$，核对 `scale_` 时不要直接拿两者对比。
+
+**2. 归一化。** `MinMaxScaler` 默认把训练集每个特征映射到 $$[0,1]$$：
+
+$$
+x'=\frac{x-x_{\min,\text{train}}}{x_{\max,\text{train}}-x_{\min,\text{train}}}
+$$
+
+测试集里如果出现比训练集更小或更大的值，变换后可以落到 $$[0,1]$$ 之外。这是正常现象，因为最小、最大值只来自训练集。
+
+决策树每次只看一个特征，并按阈值划分：
+
+$$
+x_j \le t
+$$
+
+标准化和归一化都是严格递增变换。只要 $$\sigma_{\text{train}}>0$$，就有
+
+$$
+x_j \le t
+\quad\Leftrightarrow\quad
+\frac{x_j-\mu_{\text{train}}}{\sigma_{\text{train}}}
+\le
+\frac{t-\mu_{\text{train}}}{\sigma_{\text{train}}}
+$$
+
+样本在这个特征上的大小顺序保持不变，候选划分也一一对应。随机森林由许多决策树组成，同样按单个特征的阈值划分。因此后面主实验继续使用原始特征：单位仍是厘米，阈值更好解释。本步仍要把转换做完，并实际检查变换前后树模型的预测是否基本一致。
+
+### 准备
+
+新建 `code/05_feature_transform.py`，完成这些事：
+
+1. 按步骤四的参数划分训练集和测试集：`test_size=0.3`、`stratify=y`、`random_state=42`
+2. 打印训练集 4 个特征的最小值、最大值、均值
+3. 用 `StandardScaler` **只在训练集上** `fit`，再分别 `transform` 训练集和测试集
+4. 打印 `mean_`、`scale_`，以及变换后训练集的均值和标准差
+5. 用 `MinMaxScaler` 做同样的拟合和变换，检查训练集是否落到 $$[0,1]$$，测试集有没有越界
+6. 用同一棵决策树、同一座随机森林，分别在原始特征、标准化特征、归一化特征上训练，比较测试集预测是否一致
+
+第 6 步只用来检查特征转换会不会改变树模型的结果。决策树和随机森林的正式训练、评估放到后面两步。
+
+### 代码
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from sklearn.tree import DecisionTreeClassifier
+import numpy as np
+import pandas as pd
+
+data = load_iris()
+X = data.data
+y = data.target
+feature_names = list(data.feature_names)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=42, stratify=y
+)
+
+print("训练集原始特征统计：")
+print(pd.DataFrame(X_train, columns=feature_names).agg(["min", "max", "mean"]))
+
+std_scaler = StandardScaler()
+X_train_std = std_scaler.fit_transform(X_train)
+X_test_std = std_scaler.transform(X_test)
+
+print("\nStandardScaler 的 mean_:", np.round(std_scaler.mean_, 4))
+print("StandardScaler 的 scale_:", np.round(std_scaler.scale_, 4))
+print("标准化后训练集均值:", np.round(X_train_std.mean(axis=0), 6))
+print("标准化后训练集标准差:", np.round(X_train_std.std(axis=0), 6))
+print("标准化后测试集均值:", np.round(X_test_std.mean(axis=0), 4))
+print("训练集第 1 条原始特征:", X_train[0])
+print("训练集第 1 条标准化后:", np.round(X_train_std[0], 4))
+
+mm_scaler = MinMaxScaler()
+X_train_mm = mm_scaler.fit_transform(X_train)
+X_test_mm = mm_scaler.transform(X_test)
+
+print("\nMinMaxScaler 的 data_min_:", np.round(mm_scaler.data_min_, 4))
+print("MinMaxScaler 的 data_max_:", np.round(mm_scaler.data_max_, 4))
+print("归一化后训练集最小值:", np.round(X_train_mm.min(axis=0), 4))
+print("归一化后训练集最大值:", np.round(X_train_mm.max(axis=0), 4))
+print("归一化后测试集最小值:", np.round(X_test_mm.min(axis=0), 4))
+print("归一化后测试集最大值:", np.round(X_test_mm.max(axis=0), 4))
+print("测试集是否出现 [0, 1] 之外的值:", bool(((X_test_mm < 0) | (X_test_mm > 1)).any()))
+
+
+def compare_tree_models(X_tr, X_te, tag):
+    tree = DecisionTreeClassifier(random_state=42)
+    forest = RandomForestClassifier(n_estimators=100, random_state=42)
+    tree.fit(X_tr, y_train)
+    forest.fit(X_tr, y_train)
+    print(f"\n{tag}")
+    print("决策树测试准确率:", round(tree.score(X_te, y_test), 4))
+    print("随机森林测试准确率:", round(forest.score(X_te, y_test), 4))
+    return tree.predict(X_te), forest.predict(X_te)
+
+
+pred_tree_raw, pred_forest_raw = compare_tree_models(X_train, X_test, "原始特征")
+pred_tree_std, pred_forest_std = compare_tree_models(X_train_std, X_test_std, "标准化特征")
+pred_tree_mm, pred_forest_mm = compare_tree_models(X_train_mm, X_test_mm, "归一化特征")
+
+print("\n决策树：标准化后预测是否与原始特征一致:", np.array_equal(pred_tree_raw, pred_tree_std))
+print("决策树：归一化后预测是否与原始特征一致:", np.array_equal(pred_tree_raw, pred_tree_mm))
+print("随机森林：标准化后预测是否与原始特征一致:", np.array_equal(pred_forest_raw, pred_forest_std))
+print("随机森林：归一化后预测是否与原始特征一致:", np.array_equal(pred_forest_raw, pred_forest_mm))
+```
+
+`StandardScaler` 和 `MinMaxScaler` 都必须先 `fit(X_train)`，再 `transform(X_test)`。不要对测试集单独 `fit`。
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\05_feature_transform.py
+```
+
+### 核对
+
+训练集原始特征均值应接近：花萼长度 `5.8733`，花萼宽度 `3.0552`，花瓣长度 `3.7848`，花瓣宽度 `1.2057`。
+
+`StandardScaler` 的 `mean_` 应与上面一致。`scale_` 应接近 `[0.8588, 0.4550, 1.7755, 0.7738]`。标准化后，训练集每个特征的均值应接近 `0`，标准差应接近 `1`。测试集均值不必正好是 `0`，本次大约是 `[-0.1164, 0.0153, -0.0502, -0.0275]`。
+
+训练集第 1 条原始特征是 `[5.1, 2.5, 3.0, 1.1]`，标准化后大约是 `[-0.9005, -1.2202, -0.4420, -0.1366]`。
+
+归一化后，训练集每个特征的最小值应是 `0`，最大值应是 `1`。测试集花瓣长度最小值大约是 `-0.0172`，说明有测试样本的花瓣长度比训练集最小值还小。
+
+本次检查里：
+
+- 原始特征上，决策树测试准确率大约是 `0.9333`，随机森林大约是 `0.8889`
+- 归一化后，决策树、随机森林的测试预测都与原始特征一致
+- 标准化后，随机森林的测试预测与原始特征一致
+- 标准化后，决策树测试集有 **1** 条预测与原始特征不同。这是浮点数和分裂选择带来的数值差别，树仍然按单个特征的阈值划分
+
+后面正式比较决策树和随机森林时，使用原始特征。
+
+### 需要回答的问题
+
+1. 为什么 `StandardScaler`、`MinMaxScaler` 只能在训练集上 `fit`，不能在全部 150 条或测试集上 `fit`？
+2. 标准化之后，训练集每个特征的均值和标准差应接近多少？测试集均值为什么不必正好是 0？
+3. 归一化后，测试集为什么可能出现小于 0 或大于 1 的值？
+4. 决策树、随机森林为什么通常不必先标准化？本实验后面建模时使用哪一套特征？
+
+### 答案
+
+1. 均值、标准差、最小值、最大值都是转换参数。它们只能从训练集估计，再应用到测试集。如果用全部 150 条或测试集来 `fit`，测试样本的信息就会提前进入转换过程，后面的测试评估会偏乐观。
+2. 标准化之后，训练集每个特征的均值应接近 **0**，标准差应接近 **1**。测试集用的是训练集的均值和标准差，测试样本本身的分布和训练集不完全相同，所以测试集均值通常不会正好是 0。本次测试集均值大约是 `[-0.1164, 0.0153, -0.0502, -0.0275]`。
+3. `MinMaxScaler` 的最小值、最大值只来自训练集。测试集里如果出现比训练集更小或更大的值，变换后就会落到 $$[0,1]$$ 之外。本次测试集花瓣长度最小值大约是 `-0.0172`，就是这种情况。
+4. 决策树和随机森林每次只在一个特征上按阈值划分。标准化、归一化都是严格递增变换，样本在该特征上的大小顺序保持不变，候选划分也对应。因此这两类模型通常不必先标准化。本实验后面建模使用原始特征，单位仍是厘米，划分阈值更好解释。本步仍然完成了标准化和归一化，并检查了变换前后的预测。本次随机森林在三种特征上的测试预测一致；决策树在标准化后有 1 条测试预测不同，属于数值计算上的差别。
+
