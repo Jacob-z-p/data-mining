@@ -836,3 +836,173 @@ $$
 
 4. 随机森林是许多决策树的集合，比较集成效果时，基础分类器应选用同类型的单棵决策树。本步先得到单棵树的训练集、测试集准确率。单棵树训练集全对、测试集还有错分，后面用随机森林对照，看集成以后测试效果和过拟合情况有没有变化。
 
+
+
+## 实验步骤七：训练随机森林
+
+> 步骤六已经得到单棵决策树这个基础分类器。本步按指导书使用 `sklearn.ensemble.RandomForestClassifier` 训练随机森林。随机森林是许多决策树的集合：每棵树都对目标值做出预测，再把这些预测组合起来。训练仍只用 105 条训练集，特征仍用原始特征。正式比较两种模型放到下一步。
+
+### 这一步在做什么
+
+单棵决策树容易把训练集分得很细。步骤六里，训练集准确率是 `1.0000`，测试集还有 3 条错分。随机森林的思路是：构造很多棵彼此不同的树，每棵树都可能对部分数据过拟合，但过拟合的方式不同；再对它们的结果投票，用来降低过拟合。
+
+随机森林里，树的差异来自两处随机性：
+
+1. **样本扰动。** 每棵树从训练集中有放回地抽取一份自助样本。抽出的样本数仍是 $$n_{\text{train}}=105$$，但有的原样本会重复出现，有的不会出现。某条训练样本一次都没被抽中的概率大约是
+
+$$
+\left(1-\frac{1}{n_{\text{train}}}\right)^{n_{\text{train}}}
+\approx e^{-1}
+\approx 0.368
+$$
+
+**这些没进入该树训练集的样本叫袋外样本。**把 `oob_score=True` 打开后，可以用袋外样本估计泛化表现。
+
+袋外分数看的是训练集内部留下的样本，和测试集准确率不是同一个量。
+
+>袋外样本：在训练集中(比如在这里就是105个样例)，再进行一次有放回的抽样(这里就是抽105次)，如果被抽到的样本就是**袋内样本**，如果没被抽到的就是**袋外样本**。
+
+2. **属性扰动。** 每次划分结点时，不看全部 4 个特征，只随机抽取一部分候选特征，再从中选最好的划分。分类任务里，`RandomForestClassifier` 默认 `max_features="sqrt"`。本实验有 4 个特征，因此每个结点大约看
+
+$$
+\sqrt{4}=2
+$$
+
+个特征。
+
+对一条新样本 $$x$$，设森林里有 $$B$$ 棵树，第 $$b$$ 棵树的预测是 $$C_b(x)$$。随机森林按多数投票给出最终类别：
+
+$$
+\hat{y}=\arg\max_{c}\sum_{b=1}^{B}I\bigl(C_b(x)=c\bigr)
+$$
+
+其中 $$I(\cdot)$$ 是示性函数：括号里的条件成立时取 1，否则取 0。`predict_proba` 给出的是各棵树投票比例形成的类别概率。
+
+**本步使用：**
+
+- `n_estimators=100`：构造 100 棵树，也是当前 sklearn 的默认值
+- `random_state=42`：固定随机种子，每次运行结果相同
+- `oob_score=True`：计算袋外分数
+- 其余参数保持默认：`criterion="gini"`，`bootstrap=True`，`max_features="sqrt"`
+
+### 准备
+
+新建 `code/07_random_forest.py`，完成这些事：
+
+1. 按步骤四的参数划分数据：`test_size=0.3`、`stratify=y`、`random_state=42`
+2. 创建 `RandomForestClassifier(n_estimators=100, random_state=42, oob_score=True)`，只在训练集上 `fit`
+3. 打印树的棵数、`max_features`、`bootstrap`、袋外分数
+4. 打印 100 棵树的深度、叶结点数的最小值、平均值、最大值
+5. 打印前 5 棵树的根结点划分特征和阈值，确认各棵树并不相同
+6. 打印 4 个特征的重要性
+7. 分别打印训练集、测试集准确率和正确条数
+8. 打印测试集错分样本，以及测试集第 1 条的预测、概率和 100 棵树的投票数
+
+### 代码
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+import numpy as np
+
+data = load_iris()
+X = data.data
+y = data.target
+feature_names = list(data.feature_names)
+target_names = list(data.target_names)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=42, stratify=y
+)
+
+rf = RandomForestClassifier(n_estimators=100, random_state=42, oob_score=True)
+rf.fit(X_train, y_train)
+
+print("树的棵数:", len(rf.estimators_))
+print("max_features:", rf.max_features)
+print("bootstrap:", rf.bootstrap)
+print("袋外分数:", round(float(rf.oob_score_), 4))
+
+depths = [tree.get_depth() for tree in rf.estimators_]
+leaves = [tree.get_n_leaves() for tree in rf.estimators_]
+print("树深 最小/平均/最大:", min(depths), round(float(np.mean(depths)), 2), max(depths))
+print("叶结点数 最小/平均/最大:", min(leaves), round(float(np.mean(leaves)), 2), max(leaves))
+
+print("\n前 5 棵树的根结点：")
+for i, tree in enumerate(rf.estimators_[:5]):
+    feature = feature_names[tree.tree_.feature[0]]
+    threshold = round(float(tree.tree_.threshold[0]), 4)
+    print(f"  树 {i}: {feature} <= {threshold}, 树深 {tree.get_depth()}")
+
+print("\n特征重要性：")
+for name, importance in zip(feature_names, rf.feature_importances_):
+    print(f"  {name}: {importance:.4f}")
+
+print("\n训练集准确率:", round(rf.score(X_train, y_train), 4))
+print("训练集正确条数:", int((rf.predict(X_train) == y_train).sum()), "/", len(y_train))
+print("测试集准确率:", round(rf.score(X_test, y_test), 4))
+print("测试集正确条数:", int((rf.predict(X_test) == y_test).sum()), "/", len(y_test))
+
+print("\n测试集错分样本：")
+y_test_pred = rf.predict(X_test)
+for i, (true_label, pred_label) in enumerate(zip(y_test, y_test_pred)):
+    if true_label != pred_label:
+        proba = np.round(rf.predict_proba(X_test[i:i + 1])[0], 4)
+        print(
+            i,
+            "真实:", target_names[true_label],
+            "预测:", target_names[pred_label],
+            "特征:", X_test[i].tolist(),
+            "概率:", proba.tolist(),
+        )
+
+print("\n测试集第 1 条真实类别:", target_names[y_test[0]])
+print("测试集第 1 条预测类别:", target_names[rf.predict(X_test[:1])[0]])
+print("测试集第 1 条各类概率:", np.round(rf.predict_proba(X_test[:1])[0], 4))
+
+votes = [int(tree.predict(X_test[:1])[0]) for tree in rf.estimators_]
+print("测试集第 1 条 100 棵树的投票数:", np.bincount(votes, minlength=3).tolist())
+```
+
+投票数列表的三个位置依次对应 `setosa`、`versicolor`、`virginica`。
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\07_random_forest.py
+```
+
+### 核对
+
+在本次划分和 `random_state=42` 下：
+
+- 树的棵数是 **100**，`max_features` 是 `sqrt`，`bootstrap` 是 `True`
+- 袋外分数大约是 **0.9524**
+- 树深大约在 **2** 到 **8** 之间，平均约 **4.56**；叶结点数平均约 **6.87**
+- 前 5 棵树的根结点并不相同。本次分别是：花瓣宽度 `1.55`、花瓣长度 `2.45`、花瓣长度 `4.95`、花瓣长度 `2.35`、花瓣宽度 `1.65`
+- 特征重要性大约是：花萼长度 `0.1206`，花萼宽度 `0.0243`，花瓣长度 `0.4002`，花瓣宽度 `0.4549`
+- 训练集准确率是 **105 / 105 = 1.0000**
+- 测试集准确率是 **40 / 45 ≈ 0.8889**
+- 测试集错分 **5** 条：第 2、24、30、42 条真实是 `virginica`，被预测成 `versicolor`；第 39 条真实是 `versicolor`，被预测成 `virginica`
+- 测试集第 1 条真实类别是 `virginica`，预测也是 `virginica`。100 棵树的投票大约是 `[0, 1, 99]`，概率接近 `[0.00, 0.01, 0.99]`
+
+袋外分数 `0.9524` 高于本次测试集准确率 `0.8889`。前者用的是训练集里的袋外样本，后者用的是事先留出的 45 条测试集，两者不要混成同一个指标。
+
+本次测试集上，随机森林对了 40 条，步骤六的单棵决策树对了 42 条。然而下一步才把两者放在一起比较，不要只根据一次划分就认定集成一定更高。（这是幸存者偏差）
+
+### 需要回答的问题
+
+1. 随机森林里，每棵树的差异来自哪两处随机性？本实验每个结点大约随机看几个特征？
+2. 对一条样本，随机森林怎样由 100 棵树的预测得到最终类别？测试集第 1 条的投票结果是什么？
+3. 本次随机森林的训练集准确率、测试集准确率、袋外分数分别是多少？袋外分数和测试集准确率有什么不同？
+4. 随机森林的特征重要性和步骤六单棵决策树相比，有什么相同点和不同点？
+
+### 答案
+
+1. 差异来自样本扰动和属性扰动。每棵树先从 105 条训练集中有放回抽样；每个结点再随机抽取候选特征。本实验有 4 个特征，`max_features="sqrt"`，每个结点大约看 $$\sqrt{4}=2$$ 个特征。前 5 棵树的根结点特征和阈值都不完全相同，说明这些随机性确实让树彼此不同。
+2. 100 棵树各自给出类别，随机森林按多数投票决定最终类别。测试集第 1 条真实类别是 `virginica`，投票大约是 `setosa` 0 票、`versicolor` 1 票、`virginica` 99 票，因此预测为 `virginica`，概率接近 `[0.00, 0.01, 0.99]`。
+3. 训练集准确率是 **105 / 105 = 1.0000**，测试集准确率是 **40 / 45 ≈ 0.8889**，袋外分数大约是 **0.9524**。袋外分数用的是每棵树自助抽样时没有抽中的训练样本；测试集准确率用的是划分时留出、训练全过程都没看过的 45 条。本次袋外分数高于测试集准确率，报告时要分开写。
+4. 相同点是：花瓣长度和花瓣宽度仍然最重要，花萼宽度仍然最低。不同点是：单棵决策树的重要性大约是花萼长度 `0.0000`、花萼宽度 `0.0286`、花瓣长度 `0.5412`、花瓣宽度 `0.4303`，这棵树没有用到花萼长度；随机森林的重要性大约是 `0.1206`、`0.0243`、`0.4002`、`0.4549`，花萼长度也分到了一部分重要性。因为每个结点只随机看部分特征，花萼长度也有机会参与划分。随机森林里花瓣宽度的重要性略高于花瓣长度，单棵树则是花瓣长度更高。
+
