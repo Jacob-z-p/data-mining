@@ -371,3 +371,144 @@ python .\03_data_cleaning.py
 3. IQR 规则在花萼宽度上标出 4 条：第 15、32、33 条 `setosa` 的花萼宽度分别是 `4.4`、`4.1`、`4.2`，第 60 条 `versicolor` 的花萼宽度是 `2.0`。z 分数规则只标出第 15 条，$$z \approx 3.08$$。这些值偏离花萼宽度的中心，但仍是合理的厘米测量值，没有证据表明它们是录入错误。本实验保留这些样本。决策树和随机森林按阈值划分，个别极端值通常不会单独决定整体分类结果。
 4. 三类各有 50 条，类别均衡。清洗后仍保留 **150** 条。后面划分训练集和测试集时，使用这份检查过、但没有删样本的数据。
 
+
+
+
+
+## 实验步骤四：划分训练集和测试集
+
+> 指导书第四步是划分训练集和测试集。步骤三清洗后仍保留 150 条。这一步把它们分成训练集和测试集：后面训练决策树、随机森林只用训练集，测试集留到评估时再用。如果 150 条全部拿去训练，再在这 150 条上报准确率，结果会偏乐观。
+
+### 这一步在做什么
+
+把清洗后的样本分成两部分：
+
+- **训练集**：用来训练模型。决策树的划分阈值、随机森林里每棵树用到的样本和特征，都只从这里产生。
+- **测试集**：训练时不看这些样本，只用来检查模型对没见过的花预测得怎么样。
+
+样本数满足
+
+$$
+n_{\text{train}}+n_{\text{test}}=N
+$$
+
+其中 $$N=150$$。划分时使用：
+
+- `test_size=0.3`：大约 30% 做测试。sklearn 对小数测试集大小向上取整，因此测试集是 **45** 条，训练集是 **105** 条。
+- `stratify=y`：按类别分层抽样，训练集和测试集里三类比例仍接近原来的比例。
+- `random_state=42`：固定随机种子，每次运行划分结果相同。后面各步都沿用这一组参数，方便对照。
+
+分层之后，类别 $$c$$ 在训练集、测试集中的比例应接近它在全部数据中的比例：
+
+$$
+\frac{n_{c,\text{train}}}{n_{\text{train}}}
+\approx
+\frac{n_{c,\text{test}}}{n_{\text{test}}}
+\approx
+\frac{n_c}{N}
+$$
+
+Iris 三类原来各占
+
+$$
+\frac{n_c}{N}=\frac{50}{150}=\frac{1}{3}
+$$
+
+所以分层后，训练集三类应各 **35** 条，测试集三类应各 **15** 条。
+
+`train_test_split` 默认 `shuffle=True`，会先打乱再划分。Iris 原始顺序是先 50 条 `setosa`，再 50 条 `versicolor`，再 50 条 `virginica`。如果不打乱、直接按顺序切开，测试集可能几乎只剩最后一类。
+
+步骤二为了观察特征，曾在全部 150 条上打分。从这一步开始，凡是要“学”出来的量，都只允许用训练集。测试集的标签不能提前拿来选特征、估参数或调模型。
+
+### 准备
+
+新建 `code/04_train_test_split.py`，完成这些事：
+
+1. 读入 Iris，取出特征矩阵 `X` 和标签 `y`。步骤三已经确认不必删样本，这里直接使用 150 条。
+2. 用 `train_test_split` 划分训练集和测试集，参数为 `test_size=0.3`、`stratify=y`、`random_state=42`。
+3. 打印训练集、测试集的样本数，以及各自三类的样本数和比例。
+4. 检查训练集和测试集有没有相同的“特征 + 类别”记录。
+5. 再做一次不分层的划分：只保留 `test_size=0.3` 和 `random_state=42`，去掉 `stratify=y`，比较三类样本数有没有被拉歪。
+
+后面步骤如果还要划分，继续使用同一组参数，不要改 `random_state`。
+
+### 代码
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+import pandas as pd
+
+data = load_iris()
+X = data.data
+y = data.target
+target_names = list(data.target_names)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=42, stratify=y
+)
+
+print("训练集样本数:", len(y_train), "测试集样本数:", len(y_test))
+print("训练集各类样本数:", pd.Series(y_train).value_counts().sort_index().to_dict())
+print("测试集各类样本数:", pd.Series(y_test).value_counts().sort_index().to_dict())
+print(
+    "训练集各类比例:",
+    pd.Series(y_train).value_counts(normalize=True).sort_index().round(4).to_dict(),
+)
+print(
+    "测试集各类比例:",
+    pd.Series(y_test).value_counts(normalize=True).sort_index().round(4).to_dict(),
+)
+
+train_keys = {tuple(row) + (int(label),) for row, label in zip(X_train, y_train)}
+test_keys = {tuple(row) + (int(label),) for row, label in zip(X_test, y_test)}
+print("训练集与测试集相同记录数:", len(train_keys & test_keys))
+
+print("\n不分层时的划分：")
+_, _, y_train_raw, y_test_raw = train_test_split(
+    X, y, test_size=0.3, random_state=42
+)
+print("训练集各类样本数:", pd.Series(y_train_raw).value_counts().sort_index().to_dict())
+print("测试集各类样本数:", pd.Series(y_test_raw).value_counts().sort_index().to_dict())
+
+print("\n类别编号对应：")
+for i, name in enumerate(target_names):
+    print(f"  {i}: {name}")
+```
+
+打印类别样本数时，字典的键是 `0、1、2`，分别对应 `setosa`、`versicolor`、`virginica`。
+
+### 运行
+
+```powershell
+cd "D:\context\knowledge\Data-Mining\实验\实验三\code"
+python .\04_train_test_split.py
+```
+
+### 核对
+
+分层划分、`random_state=42` 时：
+
+- 训练集 **105** 条，测试集 **45** 条
+- 训练集三类各 **35** 条，测试集三类各 **15** 条
+- 训练集、测试集各类比例都接近 `0.3333`
+- 训练集与测试集相同记录数是 **0**
+
+不分层、同样 `random_state=42` 时，三类样本数会被拉歪。本次运行中，训练集三类是 **31、37、37**，测试集三类是 **19、13、13**。具体数字以分层和不分层的对比为准：不分层后，测试集里某一类会明显偏多或偏少。
+
+步骤三那一对重复样本，在这次分层划分里都进入了训练集。它们特征和类别相同，但没有同时出现在训练集和测试集两边。
+
+### 需要回答的问题
+
+1. 为什么不能把 150 条全部拿来训练，再在这 150 条上报告准确率？
+2. 本次训练集、测试集各有多少条？三类各有多少条？
+3. 为什么要设置 `stratify=y`？如果不分层，本次划分会出现什么情况？
+4. 为什么要固定 `random_state=42`？后面训练模型时，能不能把测试集也拿去 `fit`？
+
+### 答案
+
+1. 如果 150 条全部用来训练，模型已经见过这些花，再在同一批样本上算准确率，得到的是训练集准确率，会偏乐观，不能说明它对没见过的样本预测得怎么样。测试集必须在训练时不参加学习，测试准确率才有意义。
+2. 训练集 **105** 条，测试集 **45** 条。分层后训练集三类各 **35** 条，测试集三类各 **15** 条，比例都接近 $$1/3$$。
+3. `stratify=y` 按类别分层抽样，让训练集和测试集都保持三类大约各占 $$1/3$$。如果不分层，只设 `test_size=0.3` 和 `random_state=42`，本次训练集三类变成 **31、37、37**，测试集三类变成 **19、13、13**。测试集里 `setosa` 偏多，另外两类偏少，后面比较准确率时会受类别比例影响。
+4. 固定 `random_state=42` 后，每次运行得到同一份训练集和测试集，后面决策树、随机森林的结果才能互相比较，也才能和实验二的划分对照。训练时只能 `fit` 训练集。测试集要留到 `predict` 和评估时再用，不能拿去训练。
+
